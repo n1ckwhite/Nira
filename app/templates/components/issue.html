@@ -2,6 +2,9 @@
 <section>
   <span class="badge">{{ issue.state }}</span> · {{ issue.type }} · Приоритет {{ issue.priority }}
   {% if issue.sprint_id %} · Спринт №{{ issue.sprint_id }}{% endif %}
+  {% if project.methodology in ('Scrum','Scrumban') and issue.type != 'Epic' %}
+  <p><a href="/projects/{{ project.id }}/issues/{{ issue.number }}/poker">Planning Poker</a></p>
+  {% endif %}
   <p class="description">{{ issue.description or 'Описание не добавлено.' }}</p>
 </section>
 {% if issue.reason %}<p class="description"><strong>Заблокировано</strong> · {{ issue.reason }}</p>{% endif %}

@@ -42,7 +42,7 @@ class IssueCreate(Command):
 class Versioned(Command):
     expected_version: int = Field(gt=0, le=2**63 - 1)
 
-    @field_validator("expected_version", mode="before")
+    @field_validator("expected_version", "ready", "accepted", mode="before", check_fields=False)
     @classmethod
     def positive_integer(cls, value):
         if type(value) is int or (isinstance(value, str) and value.isascii() and value.isdecimal()):
@@ -51,6 +51,7 @@ class Versioned(Command):
 
 
 class IssueMove(Versioned):
+    accepted: int | None = Field(default=None, gt=0, le=2**63 - 1)
     target: str = Field(min_length=1, max_length=100)
     reason: str = Field(default="", max_length=500)
 
@@ -180,6 +181,7 @@ class SprintPlan(Command):
 
 
 class SprintMember(Versioned):
+    ready: int | None = Field(default=None, gt=0, le=2**63 - 1)
     number: int = Field(gt=0, le=2**63 - 1)
     issue_version: int = Field(gt=0, le=2**63 - 1)
 
@@ -187,3 +189,30 @@ class SprintMember(Versioned):
     @classmethod
     def positive(cls, value):
         return cls.positive_integer(value)
+
+
+class ScrumRules(Versioned):
+    product_goal: str = Field(min_length=1, max_length=2000)
+    dor: str = Field(default="", max_length=2000)
+    dod: str = Field(min_length=1, max_length=2000)
+
+
+CARDS = (0, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89)
+
+
+class PokerCard(Versioned):
+    revision: int = Field(ge=0, le=2**63 - 1)
+    card: int
+    seats: int | None = Field(default=None, ge=2, le=12)
+
+    @field_validator("revision", "card", "seats", mode="before")
+    @classmethod
+    def integer(cls, value):
+        return cls.positive_integer(value)
+
+    @field_validator("card")
+    @classmethod
+    def valid_card(cls, value):
+        if value not in CARDS:
+            raise ValueError("Invalid card")
+        return value

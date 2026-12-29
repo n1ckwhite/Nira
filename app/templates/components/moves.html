@@ -24,6 +24,11 @@
       <input type="number" name="rank" min="1" max="{{ issues|length }}" value="{{ issue.rank }}" required>
     </label>
     {% endif %}
+    {% if rules and rules.dod and choices|selectattr('code','equalto','done')|list %}
+    <label class="scrum-confirm"><input type="checkbox" name="accepted" value="{{ rules.version }}">
+      <span class="description">Для Done подтверждаю DoD · {{ rules.dod }}</span>
+    </label>
+    {% endif %}
     <button type="submit">Применить</button>
   </form>
   {% endif %}

@@ -859,3 +859,116 @@ async def test_sprint_only_credits_leaf_and_freezes_estimate(backlog):
             (5, None), (3, 3)]
         with pytest.raises(sqlite3.IntegrityError):
             db.execute("DELETE FROM sprint_scope_history")
+
+
+async def test_scrum_rules_and_increment(web, workflow):
+    browser, token, settings = web
+    submit, url, _ = workflow
+    with connect(settings.database_path) as db:
+        day = db.execute("SELECT virtual_date FROM workspaces").fetchone()[0]
+    rules = dict(token, product_goal="Оплата <онлайн>", dor="Есть критерии", dod="Тесты прошли", expected_version="1")
+    assert (await browser.post(SPRINTS + "/rules", data=rules)).status_code == 303
+    assert (await browser.post(SPRINTS + "/rules", data=rules)).status_code == 409
+    assert (await browser.post(SPRINTS + "/rules", data=dict(rules, dod=" "))).status_code == 422
+    plan = dict(token, start_date=day, end_date="2099-01-01", goal="Оплата")
+    assert (await browser.post(SPRINTS, data=plan)).status_code == 303
+    member = dict(token, number="1", issue_version="1", expected_version="1")
+    assert (await browser.post(SPRINTS + "/1/add", data=member)).status_code == 422
+    assert (await browser.post(SPRINTS + "/1/add", data=dict(member, ready="2"))).status_code == 303
+    assert (await browser.post(SPRINTS + "/1/start", data=dict(token, expected_version="2"))).status_code == 303
+    for v, target in enumerate(["todo", "in_progress", "code_review", "qa"], 2):
+        await submit(target, v)
+    assert "DoD" in await submit("done", 6, 422)
+    move = dict(token, expected_version="6", target="done", rank="1")
+    assert (await browser.post("/projects/1/board/issues/1/move", data=move)).status_code == 422
+    await submit("done", 6, 409, accepted="1")
+    await submit("done", 6, accepted="2")
+    assert (await browser.post(SPRINTS + "/1/close", data=dict(token, expected_version="8"))).status_code == 303
+    await submit("in_progress", 8)
+    assert (await browser.post(SPRINTS + "/rules", data=dict(rules, expected_version="2", dod="Новые правила"))).status_code == 303
+    async with client(settings) as restarted:
+        page = (await restarted.get(SPRINTS)).text
+        assert "Оплата &lt;онлайн&gt;" in page and "Increment" in page
+        assert "Тесты прошли" in page and "Проверить &lt;script&gt;" in page
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT credit,acceptance_event FROM sprint_snapshots").fetchone()[0] is None
+        assert db.execute("SELECT goal FROM projects").fetchone() == ("",)
+
+
+async def test_poker_hidden_votes_and_consensus(backlog):
+    browser, edit, settings = backlog
+    assert (await browser.post(BACKLOG + "/2", data=dict(edit, rank="2", sp="3"))).status_code == 303
+    url = "/projects/1/issues/2/poker"
+    data = dict(csrf=edit["csrf"], expected_version="2", revision="0")
+    assert (await browser.post(url + "/vote", data=dict(data, seats="2", card="4"))).status_code == 422
+    vote = dict(data, seats="2", card="13")
+    page = await browser.post(url + "/vote", data=vote, headers=HX)
+    assert page.status_code == 200 and "Карты открыты" not in page.text
+    assert (await browser.post(url + "/vote", data=vote)).status_code == 409
+    data["revision"] = re.search('name="revision" value="([0-9]+)"', page.text)[1]
+    assert (await browser.post(url + "/agree", data=dict(data, card="5"))).status_code == 422
+    async with client(settings) as restarted:
+        page = await restarted.get(url)
+        assert "Карты открыты" not in page.text and "1 из 2" in page.text
+        data["csrf"] = re.search('name="csrf" value="([^"]+)"', page.text)[1]
+        page = await restarted.post(url + "/vote", data=dict(data, card="5"), headers=HX)
+        assert "Карты открыты" in page.text and "13, 5" in page.text
+        data["revision"] = re.search('name="revision" value="([0-9]+)"', page.text)[1]
+        assert (await restarted.post(url + "/agree", data=dict(data, card="8"))).status_code == 303
+        assert (await restarted.post(url + "/agree", data=dict(data, card="8"))).status_code == 409
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT sp,planned_minutes FROM issues WHERE number=2").fetchone() == (8, 90)
+
+
+async def test_poker_repeat_round_and_atomic_scope_change(web, workflow):
+    browser, token, settings = web
+    _, url, _ = workflow
+    with connect(settings.database_path) as db:
+        day = db.execute("SELECT virtual_date FROM workspaces").fetchone()[0]
+    plan = dict(token, start_date=day, end_date="2099-01-01", goal="Оценка")
+    assert (await browser.post(SPRINTS, data=plan)).status_code == 303
+    member = dict(token, number="1", issue_version="1", expected_version="1")
+    assert (await browser.post(SPRINTS + "/1/add", data=member)).status_code == 303
+    assert (await browser.post(SPRINTS + "/1/start", data=dict(token, expected_version="2"))).status_code == 303
+    data = dict(token, expected_version="2", revision="0")
+    for card in ("3", "5"):
+        for fields in ({"seats": "2"}, {}):
+            page = await browser.post(url + "/poker/vote", data=dict(data, card=card, **fields), headers=HX)
+            assert page.status_code == 200
+            data["revision"] = re.search('name="revision" value="([0-9]+)"', page.text)[1]
+        assert f"{card}, {card}" in page.text
+
+    with connect(settings.database_path) as db:
+        db.execute("""CREATE TRIGGER reject_estimate BEFORE INSERT ON sprint_scope_history
+                      BEGIN SELECT RAISE(ABORT,'scope failure'); END""")
+        with pytest.raises(sqlite3.IntegrityError, match="scope failure"):
+            await browser.post(url + "/poker/agree", data=dict(data, card="5"))
+        assert db.execute("SELECT version,sp FROM issues").fetchone() == (2, None)
+        assert db.execute("SELECT count(agreement) FROM poker_rounds").fetchone() == (0,)
+        assert db.execute("SELECT count(*) FROM domain_events WHERE event_type='poker.agreed'").fetchone() == (0,)
+        db.execute("DROP TRIGGER reject_estimate")
+    assert (await browser.post(url + "/poker/agree", data=dict(data, card="5"))).status_code == 303
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT old_sp,new_sp FROM sprint_scope_history WHERE action='reestimate'").fetchall() == [(None, 5)]
+        assert db.execute("SELECT planned_minutes FROM issues").fetchone() == (None,)
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+async def test_scrum_scope_and_stale_round(web, workflow):
+    browser, token, _ = web
+    submit, url, _ = workflow
+    await browser.post("/projects", data={**PROJECT, **token, "key": "ALT", "methodology": "Kanban"})
+    await browser.post("/projects/2/issues", data={**ISSUE, **token})
+    rules = dict(token, product_goal="Цель", dod="Проверено", expected_version="1")
+    assert (await browser.post("/projects/2/sprints/rules", data=rules)).status_code == 404
+    assert (await browser.get("/projects/2/issues/1/poker")).status_code == 404
+    vote = dict(token, revision="0", expected_version="1", card="8", seats="3")
+    assert (await browser.post("/projects/2/issues/1/poker/vote", data=vote)).status_code == 404
+    assert (await browser.post(url + "/poker/vote", data=vote)).status_code == 303
+    await submit("todo", 1)
+    page = await browser.get(url + "/poker")
+    assert "Начните новый раунд" in page.text
+    revision = re.search('name="revision" value="([0-9]+)"', page.text)[1]
+    stale = dict(token, revision=revision, expected_version="1", card="5")
+    assert (await browser.post(url + "/poker/vote", data=stale)).status_code == 409
+    assert (await browser.post(url + "/poker/vote", data=dict(stale, expected_version="2"))).status_code == 422

@@ -10,8 +10,15 @@ from pydantic import ValidationError
 
 from app.core.forms import FormData, is_partial
 
-from .schemas import BacklogEdit, BoardMove, IssueComment, IssueCreate, IssueDetails, IssueMove, IssueType, Methodology, Priority, ProjectCreate, SprintMember, SprintPlan, Versioned, WipLimit
-from .service import CommentConflict, DuplicateKey, InvalidMove, IssueService, NotFound, ProjectService, SprintService, StaleVersion, WipFull
+from .schemas import (
+    BacklogEdit, BoardMove, CARDS, IssueComment, IssueCreate, IssueDetails, IssueMove,
+    IssueType, Methodology, PokerCard, Priority, ProjectCreate, ScrumRules, SprintMember,
+    SprintPlan, Versioned, WipLimit,
+)
+from .service import (
+    CommentConflict, DuplicateKey, InvalidMove, IssueService, MissingConfirmation, NotFound, ProjectService,
+    ScrumService, SprintService, StaleVersion, WipFull,
+)
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).resolve().parents[2] / "templates")
@@ -135,6 +142,9 @@ def submit_move(request: Request, pid: int, num: int, data: dict, *, board: bool
         IssueService(request.app.state.settings.database_path).move(pid, num, command)
     except ValidationError:
         message = "Проверьте действие, позицию, версию задачи и причину блокировки (до 500 символов)."
+        status = 422
+    except MissingConfirmation:
+        message = "Подтвердите выполнение DoD в форме смены статуса перед переходом в Done."
         status = 422
     except InvalidMove:
         message = ("Недопустимый переход или позиция. Проверьте доступные действия и порядок задач."
@@ -343,6 +353,8 @@ def sprint_command(request: Request, project_id: str, data: FormData,
                 service.close(pid, sid, Versioned(**data))
             else:
                 raise NotFound
+    except MissingConfirmation:
+        return planning_page(request, pid, 422, "Подтвердите DoR перед добавлением задачи.")
     except StaleVersion:
         return planning_page(request, pid, 409, "Данные изменились. Проверьте состав и повторите действие.")
     except (ValidationError, InvalidMove):
@@ -353,3 +365,49 @@ def sprint_command(request: Request, project_id: str, data: FormData,
     if is_partial(request):
         return planning_page(request, pid)
     return RedirectResponse(f"/projects/{pid}/sprints", status_code=303)
+
+
+@router.post("/projects/{project_id}/sprints/rules")
+def configure_scrum(request: Request, project_id: str, data: FormData):
+    pid = identifier(project_id)
+    try:
+        ScrumService(request.app.state.settings.database_path).configure(pid, ScrumRules(**data))
+    except ValidationError:
+        return planning_page(request, pid, 422, "Заполните Product Goal и DoD. До 2000 символов в каждом поле.", data)
+    except StaleVersion:
+        return planning_page(request, pid, 409, "Правила изменились. Проверьте текущую версию.")
+    if is_partial(request):
+        return planning_page(request, pid)
+    return RedirectResponse(f"/projects/{pid}/sprints", status_code=303)
+
+
+def poker_page(request, pid, number, status=200, error=None):
+    context = ScrumService(request.app.state.settings.database_path).poker(pid, number)
+    context.update(partial=is_partial(request), page="poker", csrf=request.app.state.csrf,
+                   error=error, cards=CARDS)
+    return templates.TemplateResponse(request=request, name="pages/poker.html", context=context,
+                                      status_code=status, headers={"Cache-Control": "no-store", "Vary": "HX-Request"})
+
+
+@router.get("/projects/{project_id}/issues/{number}/poker", response_class=HTMLResponse)
+def poker(request: Request, project_id: str, number: str):
+    return poker_page(request, identifier(project_id), identifier(number))
+
+
+@router.post("/projects/{project_id}/issues/{number}/poker/{action}")
+def poker_action(request: Request, project_id: str, number: str, action: str, data: FormData):
+    pid, num = identifier(project_id), identifier(number)
+    if action not in ("vote", "agree"):
+        raise NotFound
+    try:
+        service = ScrumService(request.app.state.settings.database_path)
+        service.estimate(pid, num, PokerCard(**data), agree=action == "agree")
+    except ValidationError:
+        return poker_page(request, pid, num, 422, "Выберите карту и проверьте число участников.")
+    except InvalidMove:
+        return poker_page(request, pid, num, 422, "Действие недоступно. Проверьте статус задачи и этап голосования.")
+    except StaleVersion:
+        return poker_page(request, pid, num, 409, "Задача или раунд изменились. Проверьте данные.")
+    if is_partial(request):
+        return poker_page(request, pid, num)
+    return RedirectResponse(f"/projects/{pid}/issues/{num}/poker", status_code=303)

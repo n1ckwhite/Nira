@@ -1,7 +1,7 @@
 # Latest checkpoint
 
-- 2026-12-29 · task/NIRA-016 from task/NIRA-015 (fdf293e), local only, no push.
-- NIRA-016 DONE. Migration 009, app/modules/projects, app/templates/pages/sprints.html, backlog, issue, sidebar, components.css, tests/integration/test_projects.py and docs/METRICS.md.
-- Apply migrations before running against older data. First Done serves as acceptance pending DoD. Return unfinished issues to backlog without changing workflow status. Snapshot credits stay frozen on reopen.
-- make check exit 0 (48 tests + repeated smoke), temporary upgrade from 008 and backup restore exit 0, headless Chrome desktop/mobile HTMX plan, add, start, close and reload exit 0. Astra and Python 3.10 unverified.
-- No local blocker. Next NIRA-017, Scrum artifacts and estimates. F3 in progress.
+- 2026-12-29 · task/NIRA-017 from task/NIRA-016 (6033328), local only, no push.
+- NIRA-017 DONE. Migration 010, app/modules/projects, templates pages/sprints.html and pages/poker.html, issue and move components, components.css, tests/integration/test_projects.py, docs/METRICS.md.
+- Migrate before using existing data. Scrum/Scrumban rules apply prospectively. Before configuration QA → Done is the default. Older closed snapshots retain credits without inferred Increment evidence. Poker is local, sequential and independent of hours.
+- make check exit 0 (52 tests + repeated smoke). Temporary 009 upgrade/restore and headless Chrome desktop/mobile HTMX rules, DoR, poker, DoD rejection/acceptance, close and reload exit 0. Astra and Python 3.10 unverified.
+- No local blocker. Next NIRA-018, Kanban/Scrumban policies. F3 in progress.

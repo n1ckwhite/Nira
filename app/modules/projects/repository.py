@@ -248,7 +248,9 @@ def sprint_history(db: Connection, pid: int, by_id: dict) -> None:
         WHERE h.project_id=? ORDER BY h.event_id""", (pid,)):
         by_id[row["sprint_id"]]["history"].append(dict(row))
     for row in db.execute("""
-        SELECT s.*, i.number FROM sprint_snapshots s JOIN issues i ON i.id=s.issue_id
+        SELECT s.*, i.number, r.dod FROM sprint_snapshots s JOIN issues i ON i.id=s.issue_id
+        LEFT JOIN domain_events e ON e.id=s.acceptance_event
+        LEFT JOIN scrum_rules r ON r.project_id=s.project_id AND r.version=json_extract(e.payload,'$.accepted')
         WHERE s.project_id=? ORDER BY i.number""", (pid,)):
         by_id[row["sprint_id"]]["snapshot"].append(dict(row))
 
@@ -280,20 +282,70 @@ def start_sprint(db: Connection, pid: int, sid: int, baseline: int | None):
                   WHERE id=?""", (event, baseline, sid))
 
 
-def accepted_members(db: Connection, sprint: dict) -> set[int]:
+def sprint_acceptances(db: Connection, sprint: dict) -> dict[int, dict]:
     # Event IDs disambiguate multiple changes on the same virtual day.
-    return {row[0] for row in db.execute("""
-        SELECT i.id FROM issues i WHERE i.sprint_id=:id AND
-        (SELECT min(event_id) FROM issue_status_history WHERE issue_id=i.id AND new_status='done')
-        > max(:start_event, (SELECT max(event_id) FROM sprint_scope_history
-                             WHERE sprint_id=:id AND issue_id=i.id AND action='add'))""", sprint)}
+    rows = db.execute("""
+        SELECT i.id, min(h.event_id) AS first_done, max(h.event_id) AS last_done,
+               max(:start_event, (SELECT max(event_id) FROM sprint_scope_history
+                    WHERE sprint_id=:id AND issue_id=i.id AND action='add')) AS joined
+        FROM issues i JOIN issue_status_history h ON i.id=h.issue_id
+        WHERE i.sprint_id=:id AND h.new_status='done'
+        GROUP BY i.id""", sprint)
+    return {row["id"]: dict(row) for row in rows}
 
 
-def snapshot(db: Connection, issue: dict, credit: int | None):
-    db.execute("""INSERT INTO sprint_snapshots(project_id,sprint_id,issue_id,status,sp,credit)
-                  VALUES(:project_id,:sprint_id,:id,:code,:sp,:credit)""", issue | {"credit": credit})
+def snapshot(db: Connection, issue: dict, credit: int | None, acceptance: int | None):
+    db.execute("""INSERT INTO sprint_snapshots(project_id,sprint_id,issue_id,status,sp,credit,acceptance_event,delivered_title)
+                  VALUES(:project_id,:sprint_id,:id,:code,:sp,:credit,:event,:delivered)""",
+               issue | dict(credit=credit, event=acceptance, delivered=issue["title"] if acceptance else None))
 
 
 def close_sprint(db: Connection, pid: int, sid: int, returned: list[int]):
     event = audit(db, pid, "sprint.closed", {"sprint_id": sid, "returned": returned})
     db.execute("UPDATE sprints SET state='closed',version=version+1,close_event=? WHERE id=?", (event, sid))
+
+
+def scrum_rules(db: Connection, pid: int) -> dict:
+    row = db.execute("SELECT * FROM scrum_rules WHERE project_id=? ORDER BY version DESC LIMIT 1",
+                     (pid,)).fetchone()
+    return dict(row) if row else dict(version=1, product_goal="", dor="", dod="")
+
+
+def save_rules(db: Connection, pid: int, values: dict):
+    event = audit(db, pid, "scrum.rules", values)
+    db.execute("""INSERT INTO scrum_rules(project_id,version,product_goal,dor,dod,event_id)
+                  VALUES(:pid,:version,:product_goal,:dor,:dod,:event)""",
+               values | {"pid": pid, "event": event})
+
+
+def poker_round(db: Connection, issue: dict) -> dict:
+    row = db.execute("""SELECT * FROM poker_rounds WHERE issue_id=? AND project_id=?
+                        ORDER BY id DESC LIMIT 1""", (issue["id"], issue["project_id"])).fetchone()
+    if not row:
+        return dict(revision=0, count=0, open=False, revealed=False)
+    votes = db.execute("SELECT card,event_id FROM poker_votes WHERE round_id=? ORDER BY position",
+                       (row["id"],)).fetchall()
+    revealed = len(votes) == row["seats"]
+    current = row["issue_version"] == issue["version"] and row["agreement"] is None
+    return dict(row) | dict(revision=row["agreement"] or votes[-1]["event_id"],
+                            count=len(votes), open=current, revealed=revealed,
+                            cards=[v["card"] for v in votes] if revealed else [])
+
+
+def vote(db: Connection, issue: dict, latest: dict, card: int, seats: int | None):
+    pid, iid = issue["project_id"], issue["id"]
+    if seats is not None:
+        rid = audit(db, pid, "poker.started", {"seats": seats, "version": issue["version"]}, iid)
+        db.execute("""INSERT INTO poker_rounds(id,project_id,issue_id,issue_version,seats)
+                      VALUES(?,?,?,?,?)""", (rid, pid, iid, issue["version"], seats))
+        position = 1
+    else:
+        rid, position = latest["id"], latest["count"] + 1
+    event = audit(db, pid, "poker.voted", {"round": rid, "position": position}, iid)
+    db.execute("INSERT INTO poker_votes(round_id,position,card,event_id) VALUES(?,?,?,?)",
+               (rid, position, card, event))
+
+
+def agreement(db: Connection, issue: dict, rid: int, sp: int):
+    event = audit(db, issue["project_id"], "poker.agreed", {"round": rid, "sp": sp}, issue["id"])
+    db.execute("UPDATE poker_rounds SET agreement=?,sp=? WHERE id=?", (event, sp, rid))

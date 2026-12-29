@@ -162,3 +162,8 @@ button:disabled { cursor: wait; opacity: .7; }
   gap: var(--s2);
   border-bottom: 1px solid var(--border);
 }
+
+.scrum-rules { margin-top: var(--s3); }
+.scrum-rules summary { color: var(--accent-text); cursor: pointer; }
+.scrum-confirm { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+.scrum-confirm input { width: var(--s4); min-height: var(--s4); margin: 0; }

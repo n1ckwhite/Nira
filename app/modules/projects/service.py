@@ -7,10 +7,17 @@ from app.db.connection import connect
 from app.db.uow import unit_of_work
 
 from . import repository as repo
-from .schemas import BacklogEdit, BoardMove, IssueComment, IssueCreate, IssueDetails, IssueMove, ProjectCreate, SprintMember, SprintPlan, Versioned, WipLimit
+from .schemas import (
+    BacklogEdit, BoardMove, IssueComment, IssueCreate, IssueDetails, IssueMove, PokerCard,
+    ProjectCreate, ScrumRules, SprintMember, SprintPlan, Versioned, WipLimit,
+)
 
 
 class CommentConflict(Exception):
+    pass
+
+
+class MissingConfirmation(Exception):
     pass
 
 
@@ -24,6 +31,13 @@ class WipFull(Exception):
 
 class StaleVersion(Exception):
     pass
+
+
+def confirm(rules: dict, field: str, version: int | None) -> None:
+    if rules[field] and version is None:
+        raise MissingConfirmation
+    if version is not None and (not rules[field] or version != rules["version"]):
+        raise StaleVersion
 
 
 @dataclass(frozen=True)
@@ -106,6 +120,8 @@ class ProjectService:
                 issue["comments"] = repo.comments(db, issue, day)
                 issue["history"] = repo.issue_history(db, issue["id"], day)
             result = {"project": projects[0], "issues": issues, "virtual_date": day}
+            if (listing or board or number is not None) and projects[0]["methodology"] in ("Scrum", "Scrumban"):
+                result["rules"] = repo.scrum_rules(db, project_id)
             if listing:
                 result["projects"] = repo.projects(db)
             if listing or board:
@@ -179,6 +195,8 @@ class IssueService:
             target = next((item for item in options if item["code"] == data.target), None)
             if target is None or bool(data.reason) != (data.target == "block"):
                 raise InvalidMove
+            if data.target == "done":
+                confirm(repo.scrum_rules(db, project_id), "dod", data.accepted)
             day = repo.virtual_date(db)
             if day is None:
                 raise RuntimeError("Missing virtual date")
@@ -196,6 +214,8 @@ class IssueService:
                 data.target, "issue.moved")
             payload = {"from": issue["code"], "to": data.target if "id" in target else issue["code"],
                        "version": version, "blocked": bool(data.reason), "reason": data.reason}
+            if data.target == "done" and data.accepted is not None:
+                payload["accepted"] = data.accepted
             if rank != issue["rank"]:
                 payload["changes"] = {"rank": [issue["rank"], rank]}
             event = repo.audit(db, project_id, event_type, payload, issue["id"])
@@ -283,7 +303,7 @@ class IssueService:
             self._record_edit(db, project_id, rows[rank - 1], {"rank": rank - step})
 
     @staticmethod
-    def _record_edit(db, project_id: int, issue: dict, values: dict, *, closing=False) -> Moved | None:
+    def _record_edit(db, project_id: int, issue: dict, values: dict, *, closing=False, ready=None) -> Moved | None:
         changes = {key: [issue[key], value] for key, value in values.items() if issue[key] != value}
         if not changes:
             return
@@ -292,6 +312,7 @@ class IssueService:
         event = repo.audit(db, project_id, "issue.refined", {
             "version": issue["version"] + 1, "state": issue["code"],
             "reason": issue["reason"], "changes": changes,
+            **({"ready": ready} if ready is not None else {}),
         }, issue["id"])
         sid = issue["sprint_id"]
         if "sprint_id" in changes and not closing:
@@ -307,24 +328,24 @@ def sprint_points(items: list[dict], field="sp") -> int | None:
     return sum(points) if points else None
 
 
+def scrum_project(db, pid):
+    db.row_factory = Row
+    projects = repo.projects(db, pid)
+    if not projects or projects[0]["methodology"] not in ("Scrum", "Scrumban"):
+        raise NotFound
+    return projects[0]
+
+
 @dataclass
 class SprintService:
     path: Path
-
-    @staticmethod
-    def _project(db, pid):
-        db.row_factory = Row
-        projects = repo.projects(db, pid)
-        if not projects or projects[0]["methodology"] not in ("Scrum", "Scrumban"):
-            raise NotFound
-        return projects[0]
 
     def planning(self, pid: int) -> dict:
         if not self.path.is_file():
             raise NotFound
         with connect(self.path) as db:
             db.execute("BEGIN")
-            project = self._project(db, pid)
+            project = scrum_project(db, pid)
             issues = repo.issues(db, pid)
             sprints = repo.sprints(db, pid)
             for s in sprints:
@@ -340,17 +361,18 @@ class SprintService:
             for s in sprints:
                 s["scope"] = sprint_points(s["snapshot"] if s["closed"] else s["members"])
                 s["credit"] = sprint_points(s["snapshot"], "credit")
-            return dict(project=project, virtual_date=repo.virtual_date(db), sprints=sprints, available=available)
+            return dict(project=project, virtual_date=repo.virtual_date(db), sprints=sprints,
+                        available=available, rules=repo.scrum_rules(db, pid))
 
     def plan(self, pid: int, data: SprintPlan) -> int:
         with unit_of_work(self.path) as db:
-            self._project(db, pid)
+            scrum_project(db, pid)
             if data.start_date >= data.end_date or data.start_date.isoformat() < repo.virtual_date(db):
                 raise InvalidMove
             return repo.plan_sprint(db, pid, data.model_dump(mode="json"))
 
     def _current(self, db, pid, sid, data):
-        self._project(db, pid)
+        scrum_project(db, pid)
         sprint = next((s for s in repo.sprints(db, pid) if s["id"] == sid), None)
         if not sprint:
             raise NotFound
@@ -373,7 +395,10 @@ class SprintService:
                 raise InvalidMove
             if add and (issue["type"] == "Epic" or issue["category"] in ("done", "cancelled")):
                 raise InvalidMove
-            IssueService._record_edit(db, pid, issue, {"sprint_id": sid if add else None})
+            if add:
+                confirm(repo.scrum_rules(db, pid), "dor", data.ready)
+            IssueService._record_edit(db, pid, issue, {"sprint_id": sid if add else None},
+                                      ready=data.ready if add else None)
 
     def start(self, pid: int, sid: int, data: Versioned):
         with unit_of_work(self.path) as db:
@@ -395,14 +420,68 @@ class SprintService:
                 raise InvalidMove
             issues = repo.issues(db, pid)
             parents = {i["parent_id"] for i in issues}
-            accepted = repo.accepted_members(db, sprint) - parents
+            acceptances = repo.sprint_acceptances(db, sprint)
             returned = []
             for i in issues:
                 if i["sprint_id"] != sid:
                     continue
-                eligible = i["category"] == "done" and i["id"] in accepted
-                repo.snapshot(db, i, i["sp"] if eligible else None)
+                credit = acceptance = None
+                record = acceptances.get(i["id"])
+                if i["category"] == "done" and record and record["last_done"] > record["joined"]:
+                    acceptance = record["last_done"]
+                    if i["id"] not in parents and record["first_done"] > record["joined"]:
+                        credit = i["sp"]
+                repo.snapshot(db, i, credit, acceptance)
                 if i["category"] not in ("done", "cancelled"):
                     returned.append(i["number"])
                 IssueService._record_edit(db, pid, i, {"sprint_id": None}, closing=True)
             repo.close_sprint(db, pid, sid, returned)
+
+
+@dataclass
+class ScrumService:
+    path: Path
+
+    def configure(self, pid: int, data: ScrumRules):
+        with unit_of_work(self.path) as db:
+            scrum_project(db, pid)
+            if repo.scrum_rules(db, pid)["version"] != data.expected_version:
+                raise StaleVersion
+            values = data.model_dump(exclude={"expected_version"})
+            repo.save_rules(db, pid, values | {"version": data.expected_version + 1})
+
+    @staticmethod
+    def _context(db, pid, number):
+        project = scrum_project(db, pid)
+        issues = repo.issues(db, pid, number)
+        if not issues or issues[0]["type"] == "Epic":
+            raise NotFound
+        issue = issues[0]
+        return dict(project=project, issue=issue, latest=repo.poker_round(db, issue),
+                    virtual_date=repo.virtual_date(db))
+
+    def poker(self, pid: int, number: int) -> dict:
+        if not self.path.is_file():
+            raise NotFound
+        with connect(self.path) as db:
+            db.execute("BEGIN")
+            return self._context(db, pid, number)
+
+    def estimate(self, pid: int, number: int, data: PokerCard, *, agree: bool):
+        with unit_of_work(self.path) as db:
+            context = self._context(db, pid, number)
+            issue, latest = context["issue"], context["latest"]
+            if issue["version"] != data.expected_version or latest["revision"] != data.revision:
+                raise StaleVersion
+            if issue["category"] in ("done", "cancelled"):
+                raise InvalidMove
+            if agree:
+                if not latest["open"] or not latest["revealed"] or data.seats is not None:
+                    raise InvalidMove
+                repo.agreement(db, issue, latest["id"], data.card)
+                IssueService._record_edit(db, pid, issue, {"sp": data.card})
+            else:
+                continuing = latest["open"] and not latest["revealed"]
+                if continuing != (data.seats is None):
+                    raise InvalidMove
+                repo.vote(db, issue, latest, data.card, data.seats)

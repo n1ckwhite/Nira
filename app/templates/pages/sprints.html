@@ -12,6 +12,9 @@
     <input type="hidden" name="number" value="{{ issue.number }}">
     <input type="hidden" name="issue_version" value="{{ issue.version }}">
     {% endif %}
+    {% if action == 'add' and rules.dor %}
+      <label class="scrum-confirm"><input type="checkbox" name="ready" value="{{ rules.version }}" required>DoR выполнена</label>
+    {% endif %}
     <button{% if issue %} class="secondary" aria-label="{{ label }} {{ project.key }}-{{ issue.number }} · Спринт №{{ s.id }}"{% endif %}>{{ label }}</button>
   </form>
 {% endmacro %}
@@ -36,6 +39,11 @@
       {% if s.closed %}
         <p>Закрытие {{ s.closed }} · <strong>Зачтено {{ points(s.credit) }} SP</strong></p>
         <p>Зачёт получают задачи без подзадач с оценкой в SP, впервые переведённые в Done в составе спринта и оставшиеся в Done при закрытии.</p>
+        <h3>Increment</h3>
+        {% for i in s.snapshot if i.acceptance_event %}
+          <p>{{ project.key }}-{{ i.number }} · {{ i.delivered_title }} · DoD — {{ i.dod or 'Переход из QA в Done' }}</p>
+        {% else %}<p>Нет зафиксированных результатов приёмки.</p>{% endfor %}
+        <h3>Состав при закрытии</h3>
         {% for i in s.snapshot %}
           <p>{{ project.key }}-{{ i.number }} · {{ i.status }} · {{ points(i.sp) }} SP ·
           {% if i.status not in ('done','cancelled') %}Возвращена в бэклог{% else %}Зачтено {{ points(i.credit) }} SP{% endif %}</p>
@@ -44,6 +52,7 @@
         {% for i in s.members %}{{ member(s, i) }}{% else %}<p>Задач пока нет.</p>{% endfor %}
         <details>
           <summary>Добавить из бэклога ({{ available|length }})</summary>
+          {% if rules.dor %}<p class="description">DoR — {{ rules.dor }}</p>{% endif %}
           {% for i in available %}{{ member(s, i, true) }}{% else %}Нет доступных задач.{% endfor %}
         </details>
         {% if s.started %}
@@ -64,10 +73,33 @@
     </section>
   {% else %}<section>Спринтов пока нет. Укажите цель и даты первого спринта.</section>{% endfor %}
   </div>
+  <div>
   {% call form(base, 'Запланировать спринт') %}
     {{ field('goal', 'Цель спринта', 500) }}
     <label>Начало<input type="date" name="start_date" min="{{ virtual_date }}" value="{{ values.get('start_date', virtual_date) }}" required></label>
     <label>Окончание<input type="date" name="end_date" min="{{ virtual_date }}" value="{{ values.get('end_date', '') }}" required></label>
   {% endcall %}
+  <section class="scrum-rules">
+    <h2>Product Goal</h2>
+    <p class="description">{{ rules.product_goal or 'Цель продукта ещё не задана.' }}</p>
+    <p class="description">DoR · {{ rules.dor or 'Не используется' }}</p>
+    <p class="description">DoD · {{ rules.dod or 'Переход из QA в Done' }}</p>
+    <details{% if 'product_goal' in values %} open{% endif %}>
+      <summary>Изменить цель и правила</summary>
+      <p>Product Owner отвечает за цель продукта. Developers проверяют соответствие DoD. Scrum Master помогает команде применять Scrum.</p>
+      {% set url = base ~ '/rules' %}
+      <form method="post" action="{{ url }}" hx-post="{{ url }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="expected_version" value="{{ rules.version }}">
+        {% for key, label in [('product_goal','Product Goal'), ('dor','Definition of Ready (необязательно)'), ('dod','Definition of Done')] %}
+        <label>{{ label }}
+          <textarea name="{{ key }}" maxlength="2000" rows="3"{% if key != 'dor' %} required{% endif %}>{{ values.get(key, rules[key]) }}</textarea>
+        </label>
+        {% endfor %}
+        <button>Сохранить правила</button>
+      </form>
+    </details>
+  </section>
+  </div>
 </div>
 {% endblock %}

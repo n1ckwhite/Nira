@@ -1,5 +1,10 @@
 # Development status — architecture kit v1.4
 
+## F3 in progress (2026-12-29, NIRA-017)
+
+- Migration 010 stores versioned Product Goal, optional DoR, DoD, Increment evidence and local Planning Poker rounds. Existing closed credits are preserved.
+- make check exited 0 (52 tests + repeated smoke). Temporary upgrade from 009, backup restore and headless Chrome desktop/mobile workflow passed. Astra and Python 3.10 remain unverified.
+
 ## F3 in progress (2026-12-29, NIRA-016)
 
 - Migration 009 adds Scrum/Scrumban sprint planning, start, scope events, close snapshots and return of unfinished work to the backlog. First Done is the current acceptance proxy pending NIRA-017.

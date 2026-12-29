@@ -1,0 +1,54 @@
+{% extends "layouts/base.html" %}
+{% set base = '/projects/' ~ project.id ~ '/issues/' ~ issue.number %}
+{% block title %}Planning Poker{% endblock %}
+{% macro entry(action, label, first=false) %}
+  {% set url = base ~ '/poker/' ~ action %}
+  <form method="post" action="{{ url }}" hx-post="{{ url }}" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="expected_version" value="{{ issue.version }}">
+    <input type="hidden" name="revision" value="{{ latest.revision }}">
+    {% if first %}
+    <label>Участники (2–12)<input type="number" min="2" max="12" required name="seats" value="3"></label>
+    {% endif %}
+    <label>{{ 'Согласованная оценка' if action == 'agree' else 'Карта участника ' ~ (1 if first else latest.count + 1) }}, SP
+      <select name="card" required>
+        <option value="">Выберите карту</option>
+        {% for card in cards %}<option value="{{ card }}">{{ card }}</option>{% endfor %}
+      </select>
+    </label>
+    <button>{{ label }}</button>
+  </form>
+{% endmacro %}
+{% block content %}
+<h1>Planning Poker</h1>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<div class="columns">
+  <section>
+    <h2><a href="{{ base }}">{{ project.key }}-{{ issue.number }}</a> · {{ issue.title }}</h2>
+    <p class="description">{{ issue.description }}</p>
+    {% if issue.acceptance_criteria %}<p class="description">Критерии приёмки · {{ issue.acceptance_criteria }}</p>{% endif %}
+    <p>Оценка · {{ issue.sp if issue.sp is not none else '—' }} SP</p>
+    <p>План · {{ issue.planned_minutes|duration or '—' }} ч:мин · <a href="/projects/{{ project.id }}/backlog?edit={{ issue.number }}">Изменить в бэклоге</a></p>
+    {% if latest.revealed %}
+      <h3>Карты открыты</h3>
+      <p>{{ latest.cards|join(', ') }} SP</p>
+      {% if latest.agreement %}<p>Согласовано {{ latest.sp }} SP</p>
+      {% elif latest.open %}<p>Обсудите расхождения и внесите решение Developers или проведите новый раунд.</p>{% endif %}
+    {% elif latest.open %}
+      <p role="status">Принято {{ latest.count }} из {{ latest.seats }}. Передайте устройство следующему участнику.</p>
+    {% endif %}
+    {% if latest.id and not latest.open and not latest.agreement %}<p>Задача изменилась. Начните новый раунд.</p>{% endif %}
+  </section>
+  <div>
+    {% if issue.category in ('done','cancelled') %}
+      <p>Голосование по завершённой задаче недоступно.</p>
+    {% elif latest.open and not latest.revealed %}
+      {{ entry('vote', 'Сохранить карту') }}
+    {% else %}
+      {% if latest.open %}{{ entry('agree', 'Сохранить оценку') }}{% endif %}
+      <p>Developers выбирают карты по очереди на одном устройстве. Все карты откроются после последнего голоса. Плановые часы останутся прежними.</p>
+      {{ entry('vote', 'Начать новый раунд' if latest.id else 'Начать раунд', true) }}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -12,8 +12,8 @@ class Command(BaseModel):
 
     @field_validator("*")
     @classmethod
-    def reject_null(cls, value: str) -> str:
-        if "\x00" in value:
+    def reject_null(cls, value):
+        if isinstance(value, str) and "\x00" in value:
             raise ValueError("Invalid character")
         return value
 
@@ -35,3 +35,16 @@ class IssueCreate(Command):
     type: IssueType
     priority: Priority
     description: str = Field(default="", max_length=5000)
+
+
+class IssueMove(Command):
+    target: str = Field(min_length=1, max_length=100)
+    expected_version: int = Field(gt=0, le=2**63 - 1)
+    reason: str = Field(default="", max_length=500)
+
+    @field_validator("expected_version", mode="before")
+    @classmethod
+    def positive_integer(cls, value):
+        if type(value) is int or (isinstance(value, str) and value.isascii() and value.isdecimal()):
+            return value
+        raise ValueError("Invalid version")

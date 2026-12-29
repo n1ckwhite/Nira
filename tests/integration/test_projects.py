@@ -204,3 +204,90 @@ async def test_htmx_cannot_bypass_form_protection(web):
     assert (await browser.get("/projects", headers={**HX, "Host": "invalid.example"})).status_code == 400
     with connect(settings.database_path) as db:
         assert not db.execute("SELECT id FROM projects").fetchall()
+
+
+@pytest.fixture
+async def workflow(web):
+    browser, token, settings = web
+    await browser.post("/projects", data={**token, **PROJECT})
+    created = await browser.post("/projects/1/issues", data={**token, **ISSUE})
+    url = created.headers["location"]
+
+    async def submit(target, version, status=200, **extra):
+        response = await browser.post(
+            url + "/move", headers={"HX-Request": "true"},
+            data={**token, "target": target, "expected_version": str(version), **extra},
+        )
+        assert response.status_code == status
+        assert "<html" not in response.text
+        return response.text
+
+    return submit, url, settings
+
+
+async def test_workflow_restart_reopen_and_conflict(workflow):
+    submit, url, settings = workflow
+    assert "Недопустимый" in await submit("done", 1, 422)
+    await submit("todo", "1.0", 422)
+    await submit("todo", 1, 422, virtual_date="2099-01-01")
+    for version, target in enumerate(["todo", "in_progress", "code_review", "qa", "done"], 1):
+        await submit(target, version)
+    stale = await submit("in_progress", 5, 409)
+    assert 'name="expected_version" value="6"' in stale and ">Done<" in stale
+    await submit("cancelled", 6, 422)
+    await submit("block", 6, 422, reason="test")
+    await submit("in_progress", 6)
+    async with client(settings) as restarted:
+        page = await restarted.get(url)
+        assert ">In Progress<" in page.text and 'value="7"' in page.text
+    with connect(settings.database_path) as db:
+        events = db.execute("SELECT payload FROM domain_events WHERE issue_id=1 ORDER BY id").fetchall()
+        assert len(events) == 7
+        assert json.loads(events[-1][0])["from"] == "done"
+
+
+async def test_blocker_separate_from_state_and_cancel_terminal(workflow):
+    submit, _, settings = workflow
+    await submit("block", 1, 422, reason="  ")
+    page = await submit("block", 1, reason="<wait>")
+    assert "&lt;wait&gt;" in page and ">Backlog<" in page
+    await submit("todo", 2, 422)
+    await submit("block", 2, 422, reason="again")
+    await submit("unblock", 2)
+    await submit("todo", 3)
+    await submit("block", 4, reason="waiting")
+    assert ">Cancelled<" in await submit("cancelled", 5)
+    await submit("in_progress", 6, 422)
+    await submit("block", 6, 422, reason="test")
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT count(*) FROM issue_blockers WHERE resolved_date=opened_date").fetchone() == (2,)
+        assert db.execute("SELECT version FROM issues").fetchone() == (6,)
+
+
+async def test_move_audit_failure_rolls_back_blocker_and_version(workflow):
+    submit, _, settings = workflow
+    with connect(settings.database_path) as db:
+        db.execute("""CREATE TRIGGER reject_move BEFORE INSERT ON domain_events
+                      BEGIN SELECT RAISE(ABORT, 'audit failed'); END""")
+        with pytest.raises(sqlite3.IntegrityError, match="audit failed"):
+            await submit("block", 1, reason="waiting")
+        assert db.execute("SELECT version FROM issues").fetchone() == (1,)
+        assert db.execute("SELECT count(*) FROM issue_blockers").fetchone() == (0,)
+
+
+async def test_move_uses_project_workflow_and_csrf(web, workflow):
+    browser, token, settings = web
+    submit, url, _ = workflow
+    await browser.post("/projects", data={**token, **PROJECT, "key": "OTHER"})
+    await browser.post("/projects/2/issues", data={**token, **ISSUE})
+    with connect(settings.database_path) as db, db:
+        db.execute("""DELETE FROM workflow_transitions WHERE workflow_id=(
+                      SELECT id FROM workflows WHERE project_id=1)""")
+    await submit("todo", 1, 422)
+    move = "/projects/2/issues/1/move"
+    data = {"target": "todo", "expected_version": "1"}
+    assert (await browser.post(move, data=data)).status_code == 403
+    result = await browser.post(move, data={**token, **data})
+    assert result.status_code == 303
+    assert ">To Do<" in (await browser.get(result.headers["location"])).text
+    assert ">Backlog<" in (await browser.get(url)).text

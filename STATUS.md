@@ -1,5 +1,10 @@
 # Development status — architecture kit v1.4
 
+## F2 started locally (2026-12-29, NIRA-008)
+
+- Issue page supports versioned project workflow moves, reopen, cancel and one active blocker. Migration 002 adds blocker intervals. Changes and domain events share a transaction.
+- make check exited 0 (26 tests and repeated restart smoke, existing OpenTelemetry warning). Chromium HTMX move/block/unblock passed with temporary data, light desktop and dark mobile layouts inspected.
+
 ## F1 closed locally (2026-12-29, NIRA-007)
 
 - Tested tracked files from `git archive 47f8346` in a fresh temporary directory on macOS arm64, Python 3.12.13. Temporary NIRA_DATA_DIR, empty OPENROUTER_API_KEY.

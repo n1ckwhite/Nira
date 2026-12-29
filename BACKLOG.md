@@ -13,7 +13,7 @@
 | NIRA-005 | F1 | DONE | Jira layout и HTMX | NIRA-004 | Локальный HTMX с лицензией, partial/full forms, Host/Origin/CSRF, видимые ошибки, навигация только к рабочим экранам. |
 | NIRA-006 | F1 | DONE | Команды разработки и приёмка F1 | NIRA-005 | setup/run/test/lint/migrate/smoke/check/backup или явные отложенные gates; temp DB, README, тест рестарта. |
 | NIRA-007 | F1 | DONE | Закрыть F1 | NIRA-006 | Фактические результаты acceptance, ADR и состояние обновлены; нет критических заглушек. |
-| NIRA-008 | F2 | TODO | Issue workflow | NIRA-007 | Допустимый переход выполняется; недопустимый и stale version отклонены; blocked/reopen/cancel семантика. |
+| NIRA-008 | F2 | DONE | Issue workflow | NIRA-007 | Допустимый переход выполняется; недопустимый и stale version отклонены; blocked/reopen/cancel семантика. |
 | NIRA-009 | F2 | TODO | История статусов и изменений | NIRA-008 | Аудит той же транзакцией, старое/новое состояние, последовательность, виртуальная дата. |
 | NIRA-010 | F2 | TODO | Product Backlog и rank | NIRA-009 | Порядок сохраняется; эпики, приоритеты, типы, SP и часы раздельно. |
 | NIRA-011 | F2 | TODO | Board и WIP feedback | NIRA-010 | Колонки по workflow, фильтрация, блокеры и явный WIP; клавиатурное перемещение. |

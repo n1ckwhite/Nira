@@ -8,8 +8,8 @@ from pydantic import ValidationError
 
 from app.core.forms import FormData, is_partial
 
-from .schemas import IssueCreate, IssueType, Methodology, Priority, ProjectCreate
-from .service import DuplicateKey, IssueService, NotFound, ProjectService
+from .schemas import IssueCreate, IssueMove, IssueType, Methodology, Priority, ProjectCreate
+from .service import DuplicateKey, InvalidMove, IssueService, NotFound, ProjectService, StaleVersion
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).resolve().parents[2] / "templates")
@@ -110,3 +110,21 @@ def create_issue(request: Request, project_id: str, data: FormData):
         return render(request, pid, data=data, errors=field_errors(exc), status=422)
     result = IssueService(request.app.state.settings.database_path).create(pid, command)
     return created(request, pid, result.number)
+
+
+@router.post("/projects/{project_id}/issues/{number}/move")
+def move_issue(request: Request, project_id: str, number: str, data: FormData):
+    pid, num = identifier(project_id), identifier(number)
+    try:
+        command = IssueMove.model_validate(data)
+        IssueService(request.app.state.settings.database_path).move(pid, num, command)
+    except ValidationError:
+        message = "Проверьте действие, версию задачи и причину блокировки (до 500 символов)."
+        return render(request, pid, num, errors={"move": message}, status=422)
+    except InvalidMove:
+        message = "Недопустимый переход. Для блокировки укажите причину."
+        return render(request, pid, num, errors={"move": message}, status=422)
+    except StaleVersion:
+        message = "Задача уже изменилась. Проверьте текущий статус и выберите действие заново."
+        return render(request, pid, num, errors={"move": message}, status=409)
+    return created(request, pid, num)

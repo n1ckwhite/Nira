@@ -73,8 +73,10 @@ def projects(db: Connection, project_id: int | None = None) -> list[dict]:
 
 
 def issues(db: Connection, project_id: int, number: int | None = None) -> list[dict]:
-    sql = """SELECT i.number, i.title, i.description, i.type, i.priority, s.name AS state
+    sql = """SELECT i.id, i.version, i.state_id, s.code, s.category, b.reason,
+                    i.number, i.title, i.description, i.type, i.priority, s.name AS state
              FROM issues i JOIN workflow_states s ON i.state_id=s.id
+             LEFT JOIN issue_blockers b ON b.issue_id=i.id AND b.resolved_date IS NULL
              JOIN projects p ON p.id=i.project_id WHERE p.workspace_id=? AND p.id=?"""
     args = (WORKSPACE, project_id)
     if number is not None:
@@ -86,3 +88,28 @@ def issues(db: Connection, project_id: int, number: int | None = None) -> list[d
 def virtual_date(db: Connection) -> str | None:
     row = db.execute("SELECT virtual_date FROM workspaces WHERE id=?", (WORKSPACE,)).fetchone()
     return row[0] if row else None
+
+
+def transitions(db: Connection, state_id: int) -> list[dict]:
+    return [dict(row) for row in db.execute("""
+        SELECT s.id, s.code, s.name, s.category FROM workflow_transitions t
+        JOIN workflow_states s ON s.id=t.to_state_id
+        WHERE t.from_state_id=? ORDER BY s.position
+    """, (state_id,))]
+
+
+def apply_move(db: Connection, project_id: int, issue: dict, state_id: int,
+               reason: str, day: str) -> bool:
+    updated = db.execute("""UPDATE issues SET state_id=?, version=version+1
+                            WHERE project_id=? AND id=? AND version=?""",
+                         (state_id, project_id, issue["id"], issue["version"]))
+    if not updated.rowcount:
+        return False
+    if reason:
+        db.execute("""INSERT INTO issue_blockers(project_id, issue_id, reason, opened_date)
+                      VALUES (?, ?, ?, ?)""", (project_id, issue["id"], reason, day))
+    elif issue["reason"]:
+        db.execute("""UPDATE issue_blockers SET resolved_date=?
+                      WHERE project_id=? AND issue_id=? AND resolved_date IS NULL""",
+                   (day, project_id, issue["id"]))
+    return True

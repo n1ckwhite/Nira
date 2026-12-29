@@ -7,7 +7,34 @@ from app.db.connection import connect
 from app.db.uow import unit_of_work
 
 from . import repository as repo
-from .schemas import IssueCreate, ProjectCreate
+from .schemas import IssueCreate, IssueMove, ProjectCreate
+
+
+class InvalidMove(Exception):
+    pass
+
+
+class StaleVersion(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Moved:
+    id: int
+    version: int
+    event_id: int
+
+
+def available_moves(issue: dict, transitions: list[dict]) -> list[dict]:
+    if issue["category"] == "cancelled":
+        return []
+    if issue["reason"]:
+        return [{"code": "unblock", "name": "Снять блокировку"}] + [
+            item for item in transitions if item["category"] == "cancelled"
+        ]
+    if issue["category"] == "done":
+        return transitions
+    return transitions + [{"code": "block", "name": "Заблокировать"}]
 
 
 class DuplicateKey(Exception):
@@ -58,6 +85,9 @@ class ProjectService:
             issues = repo.issues(db, project_id, number)
             if number is not None and not issues:
                 raise NotFound
+            if number is not None:
+                issue = issues[0]
+                issue["moves"] = available_moves(issue, repo.transitions(db, issue["state_id"]))
             return {"project": projects[0], "issues": issues, "virtual_date": repo.virtual_date(db)}
 
 
@@ -74,3 +104,30 @@ class IssueService:
             payload = data.model_dump() | {"number": number, "state": "backlog"}
             event = repo.audit(db, project_id, "issue.created", payload, issue_id)
             return Created(issue_id, event, number)
+
+    def move(self, project_id: int, number: int, data: IssueMove) -> Moved:
+        with unit_of_work(self.path) as db:
+            db.row_factory = Row
+            rows = repo.issues(db, project_id, number)
+            if not rows:
+                raise NotFound
+            issue = rows[0]
+            if issue["version"] != data.expected_version:
+                raise StaleVersion
+            options = available_moves(issue, repo.transitions(db, issue["state_id"]))
+            target = next((item for item in options if item["code"] == data.target), None)
+            if target is None or bool(data.reason) != (data.target == "block"):
+                raise InvalidMove
+            day = repo.virtual_date(db)
+            if day is None:
+                raise RuntimeError("Missing virtual date")
+            state_id = target.get("id", issue["state_id"])
+            if not repo.apply_move(db, project_id, issue, state_id, data.reason, day):
+                raise StaleVersion
+            version = issue["version"] + 1
+            event_type = {"block": "issue.blocked", "unblock": "issue.unblocked"}.get(
+                data.target, "issue.moved")
+            payload = {"from": issue["code"], "to": data.target if "id" in target else issue["code"],
+                       "version": version, "blocked": bool(data.reason), "reason": data.reason}
+            event = repo.audit(db, project_id, event_type, payload, issue["id"])
+            return Moved(issue["id"], version, event)

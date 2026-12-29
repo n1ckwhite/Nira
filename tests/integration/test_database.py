@@ -141,3 +141,17 @@ def test_script_cannot_commit_partial_changes(db, tmp_path, baseline):
         migrate(db, scripts)
     with connect(db) as conn:
         assert conn.execute("SELECT count(*) FROM workspaces").fetchone() == (0,)
+
+
+def test_blocker_upgrade_preserves_existing_issue(db):
+    from app.modules.projects.schemas import IssueCreate, ProjectCreate
+    from app.modules.projects.service import IssueService, ProjectService
+
+    project = ProjectService(db).create(ProjectCreate(key="PM", name="Проект", methodology="Scrum"))
+    IssueService(db).create(project.id, IssueCreate(title="Тест", type="Task", priority="Low"))
+    migrate(db)
+    migrate(db)
+    issue = ProjectService(db).detail(project.id, 1)["issues"][0]
+    assert (issue["title"], issue["version"], issue["reason"]) == ("Тест", 1, None)
+    with connect(db) as conn:
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []

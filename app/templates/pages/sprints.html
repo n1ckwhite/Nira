@@ -1,0 +1,73 @@
+{% extends "layouts/base.html" %}
+{% from "components/form.html" import form, field with context %}
+{% set base = '/projects/' ~ project.id ~ '/sprints' %}
+{% block title %}Спринты{% endblock %}
+{% macro points(value) %}{{ value if value is not none else '—' }}{% endmacro %}
+{% macro command(s, action, label, issue=none) %}
+  {% set url = base ~ '/' ~ s.id ~ '/' ~ action %}
+  <form class="sprint-action" method="post" action="{{ url }}" hx-post="{{ url }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="expected_version" value="{{ s.version }}">
+    {% if issue %}
+    <input type="hidden" name="number" value="{{ issue.number }}">
+    <input type="hidden" name="issue_version" value="{{ issue.version }}">
+    {% endif %}
+    <button{% if issue %} class="secondary" aria-label="{{ label }} {{ project.key }}-{{ issue.number }} · Спринт №{{ s.id }}"{% endif %}>{{ label }}</button>
+  </form>
+{% endmacro %}
+{% macro member(s, i, add=false) %}
+  <div class="sprint-member">
+    <span><a href="/projects/{{ project.id }}/issues/{{ i.number }}">{{ project.key }}-{{ i.number }}</a>
+    {{ i.title }} · {{ i.state }} · {{ points(i.sp) }} SP</span>
+    {% if add %}{{ command(s, 'add', 'Добавить', i) }}{% else %}{{ command(s, 'remove', 'Убрать', i) }}{% endif %}
+  </div>
+{% endmacro %}
+{% block content %}
+<h1>Спринты · {{ project.key }}</h1>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<div class="columns">
+  <div>
+  {% for s in sprints %}
+    <section class="sprint" id="sprint-{{ s.id }}">
+      <h2>Спринт №{{ s.id }} · {{ {'planned':'Запланирован','active':'В работе','closed':'Закрыт'}[s.state] }}</h2>
+      <p class="description">{{ s.goal }}</p>
+      <p>{{ s.start_date }} — {{ s.end_date }} · Объём {{ points(s.scope) }} SP</p>
+      {% if s.started %}<p>Старт {{ s.started }} · На старте {{ points(s.baseline_sp) }} SP</p>{% endif %}
+      {% if s.closed %}
+        <p>Закрытие {{ s.closed }} · <strong>Зачтено {{ points(s.credit) }} SP</strong></p>
+        <p>Зачёт получают задачи без подзадач с оценкой в SP, впервые переведённые в Done в составе спринта и оставшиеся в Done при закрытии.</p>
+        {% for i in s.snapshot %}
+          <p>{{ project.key }}-{{ i.number }} · {{ i.status }} · {{ points(i.sp) }} SP ·
+          {% if i.status not in ('done','cancelled') %}Возвращена в бэклог{% else %}Зачтено {{ points(i.credit) }} SP{% endif %}</p>
+        {% else %}<p>На момент закрытия задач не было.</p>{% endfor %}
+      {% else %}
+        {% for i in s.members %}{{ member(s, i) }}{% else %}<p>Задач пока нет.</p>{% endfor %}
+        <details>
+          <summary>Добавить из бэклога ({{ available|length }})</summary>
+          {% for i in available %}{{ member(s, i, true) }}{% else %}Нет доступных задач.{% endfor %}
+        </details>
+        {% if s.started %}
+          <p>При закрытии незавершённые задачи вернутся в бэклог с текущим статусом.</p>
+          {{ command(s, 'close', 'Закрыть спринт') }}
+        {% else %}{{ command(s, 'start', 'Начать спринт') }}{% endif %}
+      {% endif %}
+      {% if s.history %}
+      <details>
+        <summary>История состава ({{ s.history|length }})</summary>
+        {% for h in s.history %}
+        <p>{{ h.virtual_date }} · {{ project.key }}-{{ h.number }} ·
+          {{ {'add':'Добавлена','remove':'Исключена','reestimate':'Переоценена'}[h.action] }}
+          {{ points(h.old_sp) }} → {{ points(h.new_sp) }} SP</p>
+        {% endfor %}
+      </details>
+      {% endif %}
+    </section>
+  {% else %}<section>Спринтов пока нет. Укажите цель и даты первого спринта.</section>{% endfor %}
+  </div>
+  {% call form(base, 'Запланировать спринт') %}
+    {{ field('goal', 'Цель спринта', 500) }}
+    <label>Начало<input type="date" name="start_date" min="{{ virtual_date }}" value="{{ values.get('start_date', virtual_date) }}" required></label>
+    <label>Окончание<input type="date" name="end_date" min="{{ virtual_date }}" value="{{ values.get('end_date', '') }}" required></label>
+  {% endcall %}
+</div>
+{% endblock %}

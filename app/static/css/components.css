@@ -150,3 +150,15 @@ button:disabled { cursor: wait; opacity: .7; }
 @media (max-width: 768px) {
   .issue-drawer { width: 100vw; }
 }
+
+.sprint + .sprint, .sprint details { margin-top: var(--s3); }
+.sprint summary { color: var(--accent-text); cursor: pointer; }
+.sprint-action { padding: var(--s2) 0; border: 0; }
+.sprint-member {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  border-bottom: 1px solid var(--border);
+}

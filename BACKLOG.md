@@ -21,7 +21,7 @@
 | NIRA-013 | F2 | DONE | Issue drawer и связи | NIRA-012 | Редактирование деталей, AC, parent, labels, даты и blockers; без циклов. |
 | NIRA-014 | F2 | DONE | Комментарии | NIRA-013 | Автор, порядок, история и escaping; комментарий не изменяет факты. |
 | NIRA-015 | F2 | DONE | Поиск и фильтры | NIRA-014 | Поиск и фильтры по проекту, статусу, приоритету, исполнителю; сохранение при HTMX swap. |
-| NIRA-016 | F3 | TODO | Sprint lifecycle и scope history | NIRA-015 | Goal, даты, start/close, scope changes, closed credit, перенос незавершённых. |
+| NIRA-016 | F3 | DONE | Sprint lifecycle и scope history | NIRA-015 | Goal, даты, start/close, scope changes, closed credit, перенос незавершённых. |
 | NIRA-017 | F3 | TODO | Scrum артефакты и оценки | NIRA-016 | Product Goal, DoR/DoD, Increment, planning poker/estimates с раздельными SP/часами. |
 | NIRA-018 | F3 | TODO | Kanban/Scrumban policies | NIRA-015 | Pull, WIP, классы сервиса; Kanban работает без sprint. |
 | NIRA-019 | F3 | TODO | Waterfall/Hybrid phases | NIRA-015 | Milestones, baseline, phase gates, change request; без обязательных sprint. |

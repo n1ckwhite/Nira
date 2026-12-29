@@ -25,3 +25,9 @@ Finish-to-Start lag ≥0 в v1; DAG, Kahn topological sort, ES=max(EF predecesso
 
 ## Test fixture
 A=2 days, B=3 after A, C=1 after A, D=2 after B,C. Horizon=7, critical A-B-D, C float=2. Sprint baseline 8 SP (3+5), after completion 3 remaining 5; add 2 SP => remaining 7 and scope 10; close with 3+5 Done => velocity 8. Reopening historical item must not mutate closed sprint credit. CFD bucket counts sum to total as-of. Test zero denominators and missing dates.
+
+### Зачёт спринта v1 (NIRA-016)
+
+В Scrum и Scrumban плановые даты задаются по виртуальному календарю. Старт возможен в пределах этих дат. Фактические границы задают события старта и закрытия. В один день порядок задаёт ID события. Базовый объём — сумма известных SP участников при старте, текущий объём учитывает добавления, исключения и переоценки. Если нет оценок, показываем прочерк. Эпики не включаются в спринт.
+
+До появления явной проверки DoD признаком приёмки служит переход в Done. Зачёт получает оценённая задача без дочерних задач, если её первый переход в Done произошёл после старта и последнего включения в состав и она всё ещё в Done при закрытии. Берём SP на закрытие из sprint_snapshots. Повторное открытие и переоценка не меняют снимок. Незавершённые задачи освобождаются для планирования из бэклога без изменения статуса. Done и отменённые сохраняются в снимке без переноса.

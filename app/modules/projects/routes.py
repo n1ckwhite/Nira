@@ -10,8 +10,8 @@ from pydantic import ValidationError
 
 from app.core.forms import FormData, is_partial
 
-from .schemas import BacklogEdit, BoardMove, IssueComment, IssueCreate, IssueDetails, IssueMove, IssueType, Methodology, Priority, ProjectCreate, WipLimit
-from .service import CommentConflict, DuplicateKey, InvalidMove, IssueService, NotFound, ProjectService, StaleVersion, WipFull
+from .schemas import BacklogEdit, BoardMove, IssueComment, IssueCreate, IssueDetails, IssueMove, IssueType, Methodology, Priority, ProjectCreate, SprintMember, SprintPlan, Versioned, WipLimit
+from .service import CommentConflict, DuplicateKey, InvalidMove, IssueService, NotFound, ProjectService, SprintService, StaleVersion, WipFull
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).resolve().parents[2] / "templates")
@@ -308,3 +308,48 @@ def comment(request: Request, project_id: str, number: str, data: FormData):
     return templates.TemplateResponse(request=request, name="components/comments.html", context=context,
                                       status_code=status, headers={"Cache-Control": "no-store",
                                                                    "Vary": "HX-Request"})
+
+
+def planning_page(request, pid, status=200, error=None, values=None):
+    service = SprintService(request.app.state.settings.database_path)
+    context = service.planning(pid)
+    context.update(partial=is_partial(request), page="sprints", csrf=request.app.state.csrf,
+                   error=error, values=values or {}, errors={})
+    return templates.TemplateResponse(request=request, name="pages/sprints.html", context=context,
+                                      status_code=status, headers={"Cache-Control": "no-store", "Vary": "HX-Request"})
+
+
+@router.get("/projects/{project_id}/sprints", response_class=HTMLResponse)
+def planning(request: Request, project_id: str):
+    return planning_page(request, identifier(project_id))
+
+
+@router.post("/projects/{project_id}/sprints")
+@router.post("/projects/{project_id}/sprints/{sprint_id}/{action}")
+def sprint_command(request: Request, project_id: str, data: FormData,
+                   sprint_id: str | None = None, action: str | None = None):
+    pid = identifier(project_id)
+    service = SprintService(request.app.state.settings.database_path)
+    try:
+        if "sprint_id" not in request.path_params:
+            service.plan(pid, SprintPlan(**data))
+        else:
+            sid = identifier(sprint_id)
+            if action in ("add", "remove"):
+                service.change_scope(pid, sid, SprintMember(**data), add=action == "add")
+            elif action == "start":
+                service.start(pid, sid, Versioned(**data))
+            elif action == "close":
+                service.close(pid, sid, Versioned(**data))
+            else:
+                raise NotFound
+    except StaleVersion:
+        return planning_page(request, pid, 409, "Данные изменились. Проверьте состав и повторите действие.")
+    except (ValidationError, InvalidMove):
+        error = "Проверьте цель и даты. Начало не раньше виртуальной даты, окончание позже начала."
+        if action:
+            error = "Проверьте состав, статус и даты спринта. В проекте может идти только один спринт."
+        return planning_page(request, pid, 422, error, data)
+    if is_partial(request):
+        return planning_page(request, pid)
+    return RedirectResponse(f"/projects/{pid}/sprints", status_code=303)

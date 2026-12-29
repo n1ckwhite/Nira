@@ -164,3 +164,26 @@ class IssueDetails(Versioned):
 class IssueComment(Command):
     command_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     message: str = Field(min_length=1, max_length=4000)
+
+
+class SprintPlan(Command):
+    goal: str = Field(min_length=1, max_length=500)
+    start_date: date
+    end_date: date
+
+    @field_validator("start_date", "end_date", mode="before")
+    @classmethod
+    def calendar_day(cls, value):
+        if isinstance(value, str) and not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            raise ValueError("Invalid date")
+        return value
+
+
+class SprintMember(Versioned):
+    number: int = Field(gt=0, le=2**63 - 1)
+    issue_version: int = Field(gt=0, le=2**63 - 1)
+
+    @field_validator("number", "issue_version", mode="before")
+    @classmethod
+    def positive(cls, value):
+        return cls.positive_integer(value)

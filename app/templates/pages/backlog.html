@@ -22,7 +22,9 @@
       <td>{{ i.rank }}</td>
       <td><a href="/projects/{{ project.id }}/issues/{{ i.number }}" data-issue="{{ i.number }}"
          hx-get="/projects/{{ project.id }}/issues/{{ i.number }}?drawer={{ page }}&amp;{{ query }}" hx-push-url="false">{{ key }}</a></td>
-      <td>{{ i.type }}</td><td>{{ i.title }}</td>
+      <td>{{ i.type }}</td><td>{{ i.title }}
+        {% if i.sprint_id %}<a href="/projects/{{ project.id }}/sprints#sprint-{{ i.sprint_id }}" hx-boost="false">Спринт №{{ i.sprint_id }}</a>{% endif %}
+      </td>
       <td>{{ epics[i.epic_id].title if i.epic_id else '—' }}</td>
       <td><span class="badge">{{ i.state }}</span>{% if i.reason %} Заблокировано{% endif %}</td>
       <td>{{ i.priority }}</td><td>{{ i.sp if i.sp is not none else '—' }}</td>

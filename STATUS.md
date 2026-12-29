@@ -1,5 +1,10 @@
 # Development status — architecture kit v1.4
 
+## F3 in progress (2026-12-29, NIRA-016)
+
+- Migration 009 adds Scrum/Scrumban sprint planning, start, scope events, close snapshots and return of unfinished work to the backlog. First Done is the current acceptance proxy pending NIRA-017.
+- Initial make check exposed a missing sprint_id on the migration 002 fixture. Fixed legacy moves. Final make check exited 0 (48 tests + repeated smoke). Temporary 008 upgrade, backup restore and headless Chrome desktop/mobile lifecycle passed. Astra and Python 3.10 remain unverified.
+
 ## F2 local gate (2026-12-29, NIRA-015)
 
 - Migration 008 adds optional assignment to the workspace user. Board and backlog share project, search, workflow status, priority and assignee filters. Employee profiles and membership remain in NIRA-024.

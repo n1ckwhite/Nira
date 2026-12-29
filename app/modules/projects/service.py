@@ -7,7 +7,7 @@ from app.db.connection import connect
 from app.db.uow import unit_of_work
 
 from . import repository as repo
-from .schemas import BacklogEdit, BoardMove, IssueComment, IssueCreate, IssueDetails, IssueMove, ProjectCreate, WipLimit
+from .schemas import BacklogEdit, BoardMove, IssueComment, IssueCreate, IssueDetails, IssueMove, ProjectCreate, SprintMember, SprintPlan, Versioned, WipLimit
 
 
 class CommentConflict(Exception):
@@ -199,6 +199,8 @@ class IssueService:
             if rank != issue["rank"]:
                 payload["changes"] = {"rank": [issue["rank"], rank]}
             event = repo.audit(db, project_id, event_type, payload, issue["id"])
+            if issue.get("sprint_id"):
+                repo.touch_sprint(db, issue["sprint_id"])
             return Moved(issue["id"], version, event)
 
     def comment(self, project_id: int, number: int, data: IssueComment) -> int:
@@ -281,7 +283,7 @@ class IssueService:
             self._record_edit(db, project_id, rows[rank - 1], {"rank": rank - step})
 
     @staticmethod
-    def _record_edit(db, project_id: int, issue: dict, values: dict) -> Moved | None:
+    def _record_edit(db, project_id: int, issue: dict, values: dict, *, closing=False) -> Moved | None:
         changes = {key: [issue[key], value] for key, value in values.items() if issue[key] != value}
         if not changes:
             return
@@ -291,4 +293,116 @@ class IssueService:
             "version": issue["version"] + 1, "state": issue["code"],
             "reason": issue["reason"], "changes": changes,
         }, issue["id"])
+        sid = issue["sprint_id"]
+        if "sprint_id" in changes and not closing:
+            target = values["sprint_id"]
+            repo.scope_event(db, issue, event, target or sid, "add" if target else "remove", issue["sp"])
+        elif sid and "sp" in changes:
+            repo.scope_event(db, issue, event, sid, "reestimate", values["sp"])
         return Moved(issue["id"], issue["version"] + 1, event)
+
+
+def sprint_points(items: list[dict], field="sp") -> int | None:
+    points = [item[field] for item in items if item[field] is not None]
+    return sum(points) if points else None
+
+
+@dataclass
+class SprintService:
+    path: Path
+
+    @staticmethod
+    def _project(db, pid):
+        db.row_factory = Row
+        projects = repo.projects(db, pid)
+        if not projects or projects[0]["methodology"] not in ("Scrum", "Scrumban"):
+            raise NotFound
+        return projects[0]
+
+    def planning(self, pid: int) -> dict:
+        if not self.path.is_file():
+            raise NotFound
+        with connect(self.path) as db:
+            db.execute("BEGIN")
+            project = self._project(db, pid)
+            issues = repo.issues(db, pid)
+            sprints = repo.sprints(db, pid)
+            for s in sprints:
+                s.update(history=[], snapshot=[], members=[])
+            by_id = {s["id"]: s for s in sprints}
+            repo.sprint_history(db, pid, by_id)
+            available = []
+            for issue in issues:
+                if issue["sprint_id"]:
+                    by_id[issue["sprint_id"]]["members"].append(issue)
+                elif issue["category"] not in ("done", "cancelled") and issue["type"] != "Epic":
+                    available.append(issue)
+            for s in sprints:
+                s["scope"] = sprint_points(s["snapshot"] if s["closed"] else s["members"])
+                s["credit"] = sprint_points(s["snapshot"], "credit")
+            return dict(project=project, virtual_date=repo.virtual_date(db), sprints=sprints, available=available)
+
+    def plan(self, pid: int, data: SprintPlan) -> int:
+        with unit_of_work(self.path) as db:
+            self._project(db, pid)
+            if data.start_date >= data.end_date or data.start_date.isoformat() < repo.virtual_date(db):
+                raise InvalidMove
+            return repo.plan_sprint(db, pid, data.model_dump(mode="json"))
+
+    def _current(self, db, pid, sid, data):
+        self._project(db, pid)
+        sprint = next((s for s in repo.sprints(db, pid) if s["id"] == sid), None)
+        if not sprint:
+            raise NotFound
+        if sprint["version"] != data.expected_version:
+            raise StaleVersion
+        if sprint["closed"]:
+            raise InvalidMove
+        return sprint
+
+    def change_scope(self, pid: int, sid: int, data: SprintMember, *, add: bool):
+        with unit_of_work(self.path) as db:
+            self._current(db, pid, sid, data)
+            rows = repo.issues(db, pid, data.number)
+            if not rows:
+                raise NotFound
+            issue = rows[0]
+            if issue["version"] != data.issue_version:
+                raise StaleVersion
+            if issue["sprint_id"] != (None if add else sid):
+                raise InvalidMove
+            if add and (issue["type"] == "Epic" or issue["category"] in ("done", "cancelled")):
+                raise InvalidMove
+            IssueService._record_edit(db, pid, issue, {"sprint_id": sid if add else None})
+
+    def start(self, pid: int, sid: int, data: Versioned):
+        with unit_of_work(self.path) as db:
+            sprint = self._current(db, pid, sid, data)
+            if not sprint["start_date"] <= repo.virtual_date(db) <= sprint["end_date"]:
+                raise InvalidMove
+            if any(s["state"] == "active" for s in repo.sprints(db, pid)):
+                raise InvalidMove
+            members = [i for i in repo.issues(db, pid) if i["sprint_id"] == sid]
+            baseline = sprint_points(members)
+            if baseline is not None and baseline > 2**63 - 1:
+                raise InvalidMove
+            repo.start_sprint(db, pid, sid, baseline)
+
+    def close(self, pid: int, sid: int, data: Versioned):
+        with unit_of_work(self.path) as db:
+            sprint = self._current(db, pid, sid, data)
+            if sprint["state"] != "active" or repo.virtual_date(db) < sprint["started"]:
+                raise InvalidMove
+            issues = repo.issues(db, pid)
+            parents = {i["parent_id"] for i in issues}
+            accepted = repo.accepted_members(db, sprint) - parents
+            returned = []
+            for i in issues:
+                if i["sprint_id"] != sid:
+                    continue
+                eligible = i["category"] == "done" and i["id"] in accepted
+                repo.snapshot(db, i, i["sp"] if eligible else None)
+                if i["category"] not in ("done", "cancelled"):
+                    returned.append(i["number"])
+                IssueService._record_edit(db, pid, i, {"sprint_id": None}, closing=True)
+            repo.close_sprint(db, pid, sid, returned)

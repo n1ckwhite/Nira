@@ -735,3 +735,127 @@ async def test_project_filter_canonical_scope(backlog):
     await browser.post("/projects/2/issues", data={**token, **ISSUE})
     page = await browser.get(BOARD + "?project=2&q=web-1", follow_redirects=True)
     assert "WEB-1</a>" in page.text and "PM-1</a>" not in page.text
+
+
+SPRINTS = "/projects/1/sprints"
+
+
+async def test_sprint_credit_and_rework(workflow, web):
+    submit, url, settings = workflow
+    browser, token, _ = web
+    with connect(settings.database_path) as db:
+        day = db.execute("SELECT virtual_date FROM workspaces").fetchone()[0]
+    plan = dict(token, goal="Выпуск <1>", start_date=day, end_date="2099-01-01")
+
+    async def action(path, version, status=200, **extra):
+        response = await browser.post(SPRINTS + path, headers=HX,
+                                      data=dict(token, expected_version=str(version), **extra))
+        assert response.status_code == status
+        return response.text
+
+    assert (await browser.post(SPRINTS, data=plan)).status_code == 303
+    assert (await browser.post(SPRINTS, data=plan)).status_code == 303
+    edit = dict(token, expected_version="1", rank="1", priority="High", sp="3", epic_id="", hours="")
+    assert (await browser.post(BACKLOG + "/1", data=edit)).status_code == 303
+    await action("/1/add", 1, number="1", issue_version="2")
+    await action("/1/start", 1, 409)
+    await action("/1/start", 2)
+    await action("/2/start", 1, 422)
+    for version, target in enumerate(["todo", "in_progress", "code_review", "qa", "done"], 3):
+        await submit(target, version)
+    await action("/1/close", 8)
+    await submit("in_progress", 9)
+    await action("/2/start", 1)
+    await action("/2/add", 2, number="1", issue_version="10")
+    for version, target in enumerate(["code_review", "qa", "done"], 11):
+        await submit(target, version)
+    await action("/2/close", 6)
+    async with client(settings) as restarted:
+        page = await restarted.get(SPRINTS)
+        assert "Выпуск &lt;1&gt;" in page.text and "Зачтено 3 SP" in page.text
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT credit FROM sprint_snapshots ORDER BY sprint_id").fetchall() == [(3,), (None,)]
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("UPDATE sprint_snapshots SET credit=0 WHERE sprint_id=1")
+
+
+async def test_sprint_scope_baseline_rollback_and_carryover(backlog):
+    browser, edit, settings = backlog
+    token = {"csrf": edit["csrf"]}
+    with connect(settings.database_path) as db:
+        day = db.execute("SELECT virtual_date FROM workspaces").fetchone()[0]
+    plan = dict(token, start_date=day, end_date="2099-01-01", goal="Релиз")
+    for invalid in [dict(goal=" "), dict(end_date=day), dict(start_date="2026-02-30")]:
+        assert (await browser.post(SPRINTS, data=plan | invalid)).status_code == 422
+    assert (await browser.post(SPRINTS, data=plan)).status_code == 303
+    await browser.post("/projects", data={**PROJECT, **token, "key": "ALT", "methodology": "Kanban"})
+    assert (await browser.post("/projects/2/sprints", data=plan)).status_code == 404
+    await browser.post("/projects", data={**PROJECT, **token, "key": "ALT2", "methodology": "Scrumban"})
+    assert (await browser.post("/projects/3/sprints/1/start", data=dict(token, expected_version="1"))).status_code == 404
+
+    async def action(name, version, status=303, **extra):
+        result = await browser.post(SPRINTS + "/1/" + name, data=dict(token, expected_version=str(version), **extra))
+        assert result.status_code == status
+
+    await action("close", 1, 422)
+    await action("add", 1, 422, number="1", issue_version="1")
+    for number, sp in [("2", "3"), ("3", "5")]:
+        assert (await browser.post(BACKLOG + "/" + number, data=dict(edit, rank=number, sp=sp))).status_code == 303
+        await action("add", int(number) - 1, number=number, issue_version="2")
+    await action("start", 3)
+    await action("remove", 4, number="3", issue_version="3")
+    await action("add", 5, number="3", issue_version="4")
+    update = dict(edit, rank="3", sp="7", expected_version="5")
+    assert (await browser.post(BACKLOG + "/3", data=update)).status_code == 303
+    page = await browser.get(SPRINTS)
+    assert "На старте 8 SP" in page.text and "Объём 10 SP" in page.text
+    await action("close", 6, 409)
+    with connect(settings.database_path) as db:
+        db.execute("""CREATE TRIGGER reject_close BEFORE INSERT ON domain_events
+                      WHEN NEW.event_type='sprint.closed' BEGIN SELECT RAISE(ABORT,'rollback'); END""")
+        with pytest.raises(sqlite3.IntegrityError, match="rollback"):
+            await action("close", 7)
+        assert db.execute("SELECT count(*) FROM sprint_snapshots").fetchone() == (0,)
+        assert db.execute("SELECT count(*) FROM issues WHERE sprint_id=1").fetchone() == (2,)
+        db.execute("DROP TRIGGER reject_close")
+    await action("close", 7)
+    await action("start", 8, 422)
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT count(*) FROM issues WHERE sprint_id IS NOT NULL").fetchone() == (0,)
+        assert db.execute("SELECT action,old_sp,new_sp FROM sprint_scope_history ORDER BY event_id").fetchall() == [
+            ("add", None, 3), ("add", None, 5), ("remove", 5, None), ("add", None, 5), ("reestimate", 5, 7)]
+        assert db.execute("SELECT status,sp,credit FROM sprint_snapshots ORDER BY issue_id").fetchall() == [
+            ("backlog", 3, None), ("backlog", 7, None)]
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+async def test_sprint_only_credits_leaf_and_freezes_estimate(backlog):
+    browser, edit, settings = backlog
+    token = {"csrf": edit["csrf"]}
+    with connect(settings.database_path) as db:
+        day = db.execute("SELECT virtual_date FROM workspaces").fetchone()[0]
+
+    async def post(path, version, **fields):
+        data = dict(token, expected_version=str(version), **fields)
+        assert (await browser.post(path, data=data)).status_code == 303
+
+    path = "/projects/1/issues/"
+    await post(path + "3/details", 1, title="Дефект", priority="High", description="", labels="",
+               acceptance_criteria="", start_date="", due_date="", predecessors="", parent_id="2")
+    plan = dict(token, start_date=day, end_date="2099-01-01", goal="Проверка")
+    assert (await browser.post(SPRINTS, data=plan)).status_code == 303
+    for n, sp in [(2, "5"), (3, "3")]:
+        await post(BACKLOG + "/" + str(n), n - 1, rank=str(n), sp=sp, epic_id="", priority="High", hours="")
+        await post(SPRINTS + "/1/add", n - 1, number=str(n), issue_version=str(n))
+    assert "Спринт №1" in (await browser.get(BACKLOG)).text
+    await post(SPRINTS + "/1/start", 3)
+    for n in (2, 3):
+        for v, target in enumerate(["todo", "in_progress", "code_review", "qa", "done"], n + 1):
+            await post(path + str(n) + "/move", v, target=target)
+    await post(SPRINTS + "/1/close", 14)
+    await post(BACKLOG + "/3", 10, rank="3", sp="9", epic_id="", priority="High", hours="")
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT sp,credit FROM sprint_snapshots ORDER BY issue_id").fetchall() == [
+            (5, None), (3, 3)]
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("DELETE FROM sprint_scope_history")

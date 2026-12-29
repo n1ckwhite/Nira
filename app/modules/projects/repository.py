@@ -143,7 +143,7 @@ def park_rank(db: Connection, issue_id: int, spare: int) -> None:
 
 
 def refine(db: Connection, issue: dict, values: dict) -> bool:
-    result = db.execute("""UPDATE issues SET rank=:rank, priority=:priority, epic_id=:epic_id,
+    result = db.execute("""UPDATE issues SET sprint_id=:sprint_id, rank=:rank, priority=:priority, epic_id=:epic_id,
                            sp=:sp, planned_minutes=:planned_minutes,
                            title=:title, description=:description, acceptance_criteria=:acceptance_criteria,
                            labels=:labels, assignee=:assignee, parent_id=:parent_id, start_date=:start_date, due_date=:due_date,
@@ -231,3 +231,69 @@ def prior_comment(db: Connection, command_id: str) -> Row | None:
 def insert_comment(db: Connection, event_id: int, command_id: str, message: str) -> None:
     db.execute("INSERT INTO issue_comments(event_id, command_id, message) VALUES (?,?,?)",
                (event_id, command_id, message))
+
+
+def sprints(db: Connection, pid: int) -> list[dict]:
+    return [dict(row) for row in db.execute("""
+        SELECT s.*, a.virtual_date AS started, b.virtual_date AS closed
+        FROM sprints s LEFT JOIN domain_events a ON a.id=s.start_event
+        LEFT JOIN domain_events b ON b.id=s.close_event
+        WHERE s.project_id=? ORDER BY s.state='closed',s.state,s.id DESC""", (pid,))]
+
+
+def sprint_history(db: Connection, pid: int, by_id: dict) -> None:
+    for row in db.execute("""
+        SELECT h.*, i.number, e.virtual_date FROM sprint_scope_history h
+        JOIN issues i ON i.id=h.issue_id JOIN domain_events e ON e.id=h.event_id
+        WHERE h.project_id=? ORDER BY h.event_id""", (pid,)):
+        by_id[row["sprint_id"]]["history"].append(dict(row))
+    for row in db.execute("""
+        SELECT s.*, i.number FROM sprint_snapshots s JOIN issues i ON i.id=s.issue_id
+        WHERE s.project_id=? ORDER BY i.number""", (pid,)):
+        by_id[row["sprint_id"]]["snapshot"].append(dict(row))
+
+
+def plan_sprint(db: Connection, pid: int, values: dict) -> int:
+    sid = db.execute("""INSERT INTO sprints(project_id,goal,start_date,end_date)
+                        VALUES(:project_id,:goal,:start_date,:end_date)""",
+                     values | {"project_id": pid}).lastrowid
+    audit(db, pid, "sprint.planned", values | {"sprint_id": sid})
+    return sid
+
+
+def touch_sprint(db: Connection, sid: int) -> None:
+    db.execute("UPDATE sprints SET version=version+1 WHERE id=?", (sid,))
+
+
+def scope_event(db: Connection, issue: dict, event: int, sid: int, action: str, sp: int | None):
+    db.execute("""INSERT INTO sprint_scope_history
+                  (project_id,sprint_id,issue_id,event_id,action,old_sp,new_sp)
+                  VALUES(?,?,?,?,?,?,?)""",
+               (issue["project_id"], sid, issue["id"], event, action,
+                None if action == "add" else issue["sp"], None if action == "remove" else sp))
+    touch_sprint(db, sid)
+
+
+def start_sprint(db: Connection, pid: int, sid: int, baseline: int | None):
+    event = audit(db, pid, "sprint.started", {"sprint_id": sid, "baseline_sp": baseline})
+    db.execute("""UPDATE sprints SET state='active',version=version+1,start_event=?,baseline_sp=?
+                  WHERE id=?""", (event, baseline, sid))
+
+
+def accepted_members(db: Connection, sprint: dict) -> set[int]:
+    # Event IDs disambiguate multiple changes on the same virtual day.
+    return {row[0] for row in db.execute("""
+        SELECT i.id FROM issues i WHERE i.sprint_id=:id AND
+        (SELECT min(event_id) FROM issue_status_history WHERE issue_id=i.id AND new_status='done')
+        > max(:start_event, (SELECT max(event_id) FROM sprint_scope_history
+                             WHERE sprint_id=:id AND issue_id=i.id AND action='add'))""", sprint)}
+
+
+def snapshot(db: Connection, issue: dict, credit: int | None):
+    db.execute("""INSERT INTO sprint_snapshots(project_id,sprint_id,issue_id,status,sp,credit)
+                  VALUES(:project_id,:sprint_id,:id,:code,:sp,:credit)""", issue | {"credit": credit})
+
+
+def close_sprint(db: Connection, pid: int, sid: int, returned: list[int]):
+    event = audit(db, pid, "sprint.closed", {"sprint_id": sid, "returned": returned})
+    db.execute("UPDATE sprints SET state='closed',version=version+1,close_event=? WHERE id=?", (event, sid))

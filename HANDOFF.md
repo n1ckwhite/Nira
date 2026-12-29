@@ -1,15 +1,10 @@
-# Session handoff — latest checkpoint
+# Latest checkpoint
 
-## Current state
-2026-12-29: documentation kit v1.2 prepared (five new skills and strengthened quality). No application code exists in the inspected base repository (main 505fcb9ce841bd71f329ad839681fea9899f171a). No task started or completed. This is a documentation checkpoint, not a runtime test report.
+- 2026-12-29 / main / documentation kit v1.3; product implementation not started.
+- Next: NIRA-001 (F0), BACKLOG.md and docs/tasks/NIRA-001.md.
+- Base observed: 573c3a96fa4d8c904e42084b5bd32c4c580a656d. No application files or tests; no runtime tests run.
+- Change: minimal-context rules, optional skill activation, bounded search. 17 skills retained, 57 tasks unchanged.
+- Unverified: Astra/Python/SQLite, agent tools/skill discovery, real token savings; local dirty state unknown.
+- Resume: AGENTS.md, short Git status, NIRA-001 row and task card. Read only necessary sections; no automatic skill loading.
 
-- Current task: none.
-- Next: NIRA-001 (F0), see BACKLOG.md.
-- Base observed: main 505fcb9ce841bd71f329ad839681fea9899f171a. The commit containing this handoff is discoverable via `git log -1 -- HANDOFF.md`; do not embed its own SHA.
-- Tests: not run, no application yet.
-- Blockers: target Astra/Python/SQLite versions and agent shell/skill discovery not verified.
-- Dirty files: unknown on user's local machine; inspect before editing.
-- Relevant docs: AGENTS.md, STATUS.md, ROADMAP.md, BACKLOG.md, docs/ARCHITECTURE.md, docs/CONVENTIONS.md, docs/CODE_NAVIGATION.md. Optional rg availability and context savings not measured.
-
-## Replace this checkpoint at every safe stop
-Date/time / branch / task ID; completed work and exact files; remaining work and acceptance not met; base and last code commit (if available); migration/backup state; test commands, exit codes, failures, not-run reasons; user/foreign changes preserved; decisions/ADR; known risks; next single executable action and required files. Explicitly identify whether changes are committed, pushed, local only, or unknown. Never invent results. Keep this file short (target ≤60 lines); historical checkpoints are in Git. For an interrupted session reconstruct from status/diff/log and tests, not from assumptions. No secrets or personal data.
+Replace at safe stop: task, acceptance met/unmet, relevant paths, tests/exit codes or not-run, migration/backup if applicable, blockers, Git state and next action. Keep short (normally 10–20 lines), expand for evidence when required. Update BACKLOG only for changed task status, STATUS for changed phase/environment facts. Git is history; no self SHA, no secrets.

@@ -1,13 +1,14 @@
 ---
 name: context-efficiency
-description: Minimize repeated reading and oversized tool output while retaining enough evidence to implement and resume NIRA tasks safely.
+description: Reduce unnecessary NIRA context when task scope, search output or repeated reads become excessive.
 ---
 # Context efficiency
 
-Progressive disclosure (docs/CODE_NAVIGATION.md):
-- L1 startup: AGENTS, STATUS, HANDOFF and short Git state; load this skill and the applicable session workflow instructions.
-- L2 task: locate active/next eligible BACKLOG row and prerequisite rows; read phase gate, task card if present, only relevant skill bodies and domain docs. MASTER_SPEC is authoritative; retrieve relevant sections. Read full required rules where scope cannot be determined from excerpts.
-- L3 source: exact symbol search, bounded ranges, direct callers, tests and necessary migrations/templates. Start with paths/line numbers rather than large file dumps. For large logs start with failure summary/tail, then relevant traceback. Do not truncate away needed evidence.
-- L4 deep: wider dependency graph, ADRs, history, performance evidence only when required. For unfamiliar architecture or high-risk changes expand scope deliberately.
+AGENTS.md defines the mandatory minimal workflow; this skill is optional, not startup reading. Use only if context is growing or retrieval is inefficient.
 
-Use metadata/name/description to select skills, then read the selected SKILL.md and its references. Do not load all 17 bodies by default. Keep a working set of task ID, acceptance, facts, unresolved questions and touched paths. Reuse confirmed information within the session; re-read changed files. Summarize conclusions, not entire tool outputs; no invented token budget or guaranteed savings. If context becomes tight, checkpoint using session-management before starting another slice. Never omit security checks, business rules or failing tests for brevity.
+- Maintain task ID, acceptance, current hypothesis, changed paths and unresolved evidence. Do not copy entire specs or outputs into summaries.
+- Before a read/search/skill activation ask what specific missing fact it supplies. If known, reuse it; if no concrete need, skip it. Prefer direct path/symbol and one tool. Stop when evidence is sufficient.
+- Initial search output 10–20 relevant hits; initial read 30–80 lines around a hit. Expand to complete logical units, necessary contracts and negative cases. These are adjustable retrieval limits, not safety/test limits.
+- Load only selected skill bodies; normally 0–2 for a task. Open a referenced doc only for a concrete missing rule. No recursive reading of references, broad repo listings, web research or duplicate tool calls by default.
+- For large output request summary, relevant traceback or bounded ranges; never truncate required failure evidence or hide errors. Re-read only materially changed or stale facts.
+- If context is tight, finish a coherent checkpoint rather than start another task. Measure actual usage if the agent exposes it; do not estimate savings as measured facts.

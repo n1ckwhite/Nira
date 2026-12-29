@@ -1,5 +1,11 @@
 # Changelog — architecture kit
 
+## v1.3 — 2026-12-29
+- Make minimal-context execution the mandatory default: one task, usually 0–2 skills, no compulsory workflow-skill loading.
+- Shorten startup prompt; load HANDOFF and short Git status, then only relevant backlog rows, documents and source ranges.
+- Bound retrieval output, avoid duplicate tools, expand only for concrete evidence/risk; retain required tests and safety gates.
+- Align skill bodies, task briefs and navigation guidance. No new dependencies, files, tasks or runtime changes. Actual token/cost savings not measured.
+
 ## v1.2 — 2026-12-29
 - Add five original skills: codebase-navigation, context-efficiency, systematic-debugging, impact-analysis, test-driven-development (17 total).
 - Introduce progressive disclosure, optional ripgrep + Git fallback, bounded reads and deferred indexing; record ADR-0003 and research references.

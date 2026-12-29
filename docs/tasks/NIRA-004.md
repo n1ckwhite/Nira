@@ -1,6 +1,6 @@
 # NIRA-004 — first usable vertical slice
 
-Stage F1, depends on NIRA-003. Requirements F02/F03 and history. Read CONTRACTS.md, docs/DATABASE.md, docs/UI.md, docs/TESTING.md. Skills database, web-ui, pm-domain, quality, task-execution.
+Stage F1, depends on NIRA-003. Requirements F02/F03 and history. Read relevant project/issue contracts, database invariants, UI mutation rules and test gates only. Suggested skills: database and web-ui; use other skills only for an identified gap or risk.
 
 Implement project create/list/detail and issue create/list scoped to project, minimal HTML forms/full pages with progressive HTMX where available. Use real SQLite/UoW and default workflow. Project key unique; issue number unique within project, generated atomically. Validate title/type/project/key; default state valid; create audit event with actual workspace/actor/date, no fake metrics. Repository doesn't commit. Use current schema or new numbered migration only if required. No sprint, employee AI, drag/drop, fake dashboard or full issue editor in this task. NIRA-005 handles consolidated layout/security/partial behavior; mutations must already have baseline protection or remain inaccessible until it lands.
 

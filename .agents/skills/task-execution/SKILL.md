@@ -1,9 +1,9 @@
 ---
 name: task-execution
-description: Deliver one independently verifiable vertical slice using dependency-aware backlog and acceptance tests.
+description: Decompose a complex NIRA task into independently verifiable vertical slices with clear acceptance.
 ---
-# task-execution
+# Task execution
 
-Read BACKLOG, task card if any, relevant specs/contracts and skills. Select next TODO with dependencies DONE, or resume IN_PROGRESS. Refine observable acceptance, scope, negative cases and files; split oversized tasks retaining stable IDs. Mark IN_PROGRESS. Implement smallest real end-to-end path: domain/service/repository/route/template only as needed. Add migrations only when necessary. Run targeted and relevant regression tests, then checkpoint. Mark DONE only with acceptance evidence; blocked or unrun required tests remain not Done. Avoid speculative features, dead controls, artificial metrics or unrelated refactors. Keep ROADMAP phase gate separate from task status.
+Optional for complex or ambiguous work; routine task execution is covered by AGENTS.md. Locate relevant BACKLOG row and dependency rows; use task card if available. Refine scope, user-visible acceptance, negative cases and necessary files. Split oversized work retaining stable IDs. Do not create speculative classes, unrelated refactors or extra tasks.
 
-Locate existing implementations with codebase-navigation. Apply impact-analysis to cross-cutting changes, test-driven-development to domain rules and bug fixes, systematic-debugging to failures. Use context-efficiency to narrow context and quality for fresh verification after final changes. These skills complement, not replace, acceptance and existing domain skills.
+Implement the smallest real path; read only necessary domain specs/contracts and selected skills. Mark IN_PROGRESS for active development; DONE only with acceptance evidence and committed checkpoint. Run targeted then required regression checks. Phase acceptance is separate from task status. Activate another skill only for a specific need, not as a checklist of skill bodies.

@@ -1,8 +1,8 @@
-# Code navigation and context loading — v1.2
+# Code navigation and context loading — v1.3
 
 ## Scope and tool choice
 
-Prefer existing agent search/read tools or ripgrep (rg) if already installed, with Git as zero-new-dependency fallback. Check `command -v rg` first. Use optional ast-grep only if already available and structural search genuinely helps; no automatic installation or sudo. No runtime change, MCP, vector index, background service or network search needed for local code. Git grep by default searches tracked files; use git ls-files --others --exclude-standard for untracked candidates and inspect them explicitly. rg respects ignore rules and normally skips hidden files; search .agents explicitly. Never use --no-ignore/-uuu across repo or dump .env, local DBs, backups, logs, venv, tokens. Limit search to relevant non-sensitive paths; do not print raw secrets.
+For a known path, read directly; do not search first. Otherwise use one available agent-native search or ripgrep (rg), with Git fallback. Start with one precise symbol and directory; initial output 10–20 relevant hits and 30–80 lines around a hit. Expand to full relevant logic and required evidence only for a concrete gap. Do not run equivalent tools repeatedly. Check `command -v rg` first. Use optional ast-grep only if already available and structural search genuinely helps; no automatic installation or sudo. No runtime change, MCP, vector index, background service or network search needed for local code. Git grep by default searches tracked files; use git ls-files --others --exclude-standard for untracked candidates and inspect them explicitly. rg respects ignore rules and normally skips hidden files; search .agents explicitly. Never use --no-ignore/-uuu across repo or dump .env, local DBs, backups, logs, venv, tokens. Limit search to relevant non-sensitive paths; do not print raw secrets.
 
 Examples (run from repository root; app/tests are future directories, check they exist first):
 ```sh
@@ -27,12 +27,12 @@ The last path/line range is illustrative, not a claim that code exists. Check co
 
 | Level | Load | When |
 |---|---|---|
-| 1 | AGENTS, STATUS, HANDOFF, short Git state, context-efficiency + session workflow | each session |
-| 2 | BACKLOG active/next ready row and dependencies, phase gate, task card, applicable skill bodies and relevant MASTER_SPEC/domain sections | task selection |
+| 1 | AGENTS, HANDOFF, short Git state; no mandatory skill bodies | each session |
+| 2 | Specific BACKLOG row and prerequisites, necessary phase gate/task card/spec sections, normally 0–2 relevant skill bodies | task selection |
 | 3 | relevant definitions, callers, templates, migrations, tests and bounded failure output | implementation |
 | 4 | ADRs, wider graph, Git history and extra fixtures | ambiguity, cross-cutting risk or failure |
 
-Use SKILL frontmatter name/description for selection; read SKILL.md only when activated, and linked references when needed. Explicit skill selection in AGENTS remains mandatory. If native skill discovery unavailable, open paths manually. Never skip necessary rules or evidence merely to reduce context. If BACKLOG or status disagree with Git, inspect and reconcile; reading the full relevant file is allowed when selective retrieval is unreliable.
+Use SKILL frontmatter name/description for selection; read SKILL.md only when activated, and linked references when needed. AGENTS defines activation by need, not mandatory loading; even workflow skills are optional for routine work. Do not open research links without a concrete missing fact. If native skill discovery unavailable, open paths manually. Never skip necessary rules or evidence merely to reduce context. If BACKLOG or status disagree with Git, inspect and reconcile; reading the full relevant file is allowed when selective retrieval is unreliable.
 
 ## Research references (design inspiration, not imported dependencies)
 
@@ -48,4 +48,4 @@ Instructions here are original NIRA-specific adaptations; no third-party skill f
 
 ## Deferred indexing and validation
 
-Do not build scripts/dev/code_index.py yet. Revisit only when actual code size or repeated navigation failures justify it; consider a read-only stdlib AST listing of Python classes/functions/line ranges, regenerated on demand, with no external index. No new backlog task until evidence supports it. At first implemented slice, compare a scoped search with broad reading, record practical retrieval success and any context savings only if measurable. Test no-shell/no-rg fallback manually in actual ASTRA 3 environment; no guarantee of automatic skill loading or faster execution.
+Do not build scripts/dev/code_index.py yet. Revisit only when actual code size or repeated navigation failures justify it; consider a read-only stdlib AST listing of Python classes/functions/line ranges, regenerated on demand, with no external index. No new backlog task until evidence supports it. During actual development, record practical retrieval success and token usage only if available; do not deliberately perform broad reading solely for a comparison. Test no-shell/no-rg fallback manually in actual ASTRA 3 environment; no guarantee of automatic skill loading or faster execution.

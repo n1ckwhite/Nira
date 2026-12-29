@@ -1,5 +1,10 @@
 # Development status — architecture kit v1.4
 
+## F2 in progress (2026-12-29, NIRA-013)
+
+- Migration 006 adds issue details and project dependencies. Board and backlog share the issue editor and blocker controls.
+- make check exited 0 with 41 tests and repeated restart smoke. Headless Chrome verified light desktop board and dark mobile backlog editing, rejection, filter retention and focus restoration.
+
 ## F2 in progress (2026-12-29, NIRA-012)
 
 - Board drag and drop and keyboard controls submit versioned status and project rank together. The server validates and audits the full update before replacing the board.

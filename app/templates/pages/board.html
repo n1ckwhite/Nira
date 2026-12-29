@@ -43,7 +43,8 @@
           <input type="hidden" name="rank">
         </form>
       </div>
-      <a{% if focus == issue.number %} data-board-focus{% endif %} href="/projects/{{ project.id }}/issues/{{ issue.number }}">{{ key }}</a> · {{ issue.type }} · {{ issue.priority }}
+      <a{% if focus == issue.number %} data-board-focus{% endif %} href="/projects/{{ project.id }}/issues/{{ issue.number }}" data-issue="{{ issue.number }}"
+         hx-get="/projects/{{ project.id }}/issues/{{ issue.number }}?drawer={{ page }}&amp;{{ query }}" hx-push-url="false">{{ key }}</a> · {{ issue.type }} · {{ issue.priority }}
       <h3>{{ issue.title }}</h3>
       <p>SP {{ issue.sp if issue.sp is not none else '—' }} · План {{ issue.planned_minutes|duration or '—' }}</p>
       {% if issue.reason %}<p class="board-warning">Заблокировано · {{ issue.reason }}</p>{% endif %}
@@ -56,4 +57,5 @@
   </section>
   {% endfor %}
 </div>
+{% include "components/drawer.html" %}
 {% endblock %}

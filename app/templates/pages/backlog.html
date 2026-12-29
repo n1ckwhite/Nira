@@ -20,7 +20,8 @@
     {% set key = project.key ~ '-' ~ i.number %}
     <tr>
       <td>{{ i.rank }}</td>
-      <td><a href="/projects/{{ project.id }}/issues/{{ i.number }}">{{ key }}</a></td>
+      <td><a href="/projects/{{ project.id }}/issues/{{ i.number }}" data-issue="{{ i.number }}"
+         hx-get="/projects/{{ project.id }}/issues/{{ i.number }}?drawer={{ page }}&amp;{{ query }}" hx-push-url="false">{{ key }}</a></td>
       <td>{{ i.type }}</td><td>{{ i.title }}</td>
       <td>{{ epics[i.epic_id].title if i.epic_id else '—' }}</td>
       <td><span class="badge">{{ i.state }}</span>{% if i.reason %} Заблокировано{% endif %}</td>
@@ -51,4 +52,5 @@
 </section>
 {% elif issues %}<p>По этим фильтрам задач нет.</p>
 {% else %}<p>В проекте пока нет задач. Создайте первую задачу, чтобы начать работу с бэклогом.</p>{% endif %}
+{% include "components/drawer.html" %}
 {% endblock %}

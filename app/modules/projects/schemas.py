@@ -1,4 +1,5 @@
 import re
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -105,3 +106,50 @@ class WipLimit(Versioned):
         if type(value) is int or (isinstance(value, str) and value.isascii() and value.isdecimal()):
             return value
         raise ValueError("Invalid limit")
+
+
+class IssueDetails(Versioned):
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(max_length=5000)
+    priority: Priority
+    acceptance_criteria: str = Field(max_length=3000)
+    labels: str = Field(max_length=500)
+    start_date: str | None
+    due_date: str | None
+    parent_id: int | None = Field(gt=0, le=2**63 - 1)
+    predecessors: str = Field(max_length=1000)
+
+    @field_validator("parent_id", mode="before")
+    @classmethod
+    def parent(cls, value):
+        return None if value in ("", None) else cls.positive_integer(value)
+
+    @field_validator("start_date", "due_date")
+    @classmethod
+    def calendar_day(cls, value):
+        if not value:
+            return None
+        if date.fromisoformat(value).isoformat() != value:
+            raise ValueError("Invalid date")
+        return value
+
+    @field_validator("labels")
+    @classmethod
+    def unique_labels(cls, value):
+        labels = ", ".join(dict.fromkeys(part.strip() for part in value.split(",") if part.strip()))
+        if len(labels) > 500:
+            raise ValueError("Too many labels")
+        return labels
+
+    @field_validator("predecessors")
+    @classmethod
+    def issue_numbers(cls, value):
+        if not value:
+            return ""
+        parts = [part.strip() for part in value.split(",")]
+        if not all(re.fullmatch(r"[1-9][0-9]{0,18}", part) for part in parts):
+            raise ValueError("Invalid issue numbers")
+        numbers = ", ".join(sorted(set(parts), key=int))
+        if len(numbers) > 1000:
+            raise ValueError("Too many predecessors")
+        return numbers

@@ -59,9 +59,29 @@
   }
   document.addEventListener("htmx:historyRestore", closeMobileMenu);
   document.addEventListener("htmx:historyCacheMissLoadError", showError);
+  let scrollLeft = 0;
+  const listContainer = () => document.querySelector(".board") ||
+    document.querySelector(".backlog-table")?.parentElement;
+  document.addEventListener("htmx:beforeSwap", () => {
+    scrollLeft = listContainer()?.scrollLeft || 0;
+  });
   document.addEventListener("htmx:afterSettle", event => {
     if (event.detail.target?.id !== "workspace") return;
     closeMobileMenu();
+    const drawer = document.querySelector(".issue-drawer");
+    if (drawer) {
+      const list = listContainer();
+      if (list) list.scrollLeft = scrollLeft;
+      const link = document.querySelector(`[data-issue="${drawer.dataset.number}"]`);
+      drawer.querySelector("[data-close-drawer]").onclick = () => drawer.close();
+      drawer.onclose = () => {
+        drawer.remove();
+        (link || document.querySelector("main")).focus();
+      };
+      drawer.showModal();
+      drawer.querySelector("[role=alert]")?.scrollIntoView({block: "center"});
+      return;
+    }
     const invalid = document.querySelector("label [role=alert]")?.previousElementSibling;
     (invalid || document.querySelector("[data-board-focus]") || document.querySelector("main")).focus();
   });

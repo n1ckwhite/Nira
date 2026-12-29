@@ -144,7 +144,10 @@ def park_rank(db: Connection, issue_id: int, spare: int) -> None:
 
 def refine(db: Connection, issue: dict, values: dict) -> bool:
     result = db.execute("""UPDATE issues SET rank=:rank, priority=:priority, epic_id=:epic_id,
-                           sp=:sp, planned_minutes=:planned_minutes, version=version+1
+                           sp=:sp, planned_minutes=:planned_minutes,
+                           title=:title, description=:description, acceptance_criteria=:acceptance_criteria,
+                           labels=:labels, parent_id=:parent_id, start_date=:start_date, due_date=:due_date,
+                           version=version+1
                            WHERE id=:id AND version=:version""", issue | values)
     return result.rowcount == 1
 
@@ -170,3 +173,40 @@ def set_limit(db: Connection, lane: dict, limit: int | None) -> bool:
 def lane_count(db: Connection, project_id: int, state_id: int) -> int:
     return db.execute("SELECT count(*) FROM issues WHERE project_id=? AND state_id=?",
                       (project_id, state_id)).fetchone()[0]
+
+
+def related_issues(db: Connection, issue: dict) -> list[dict]:
+    return [dict(row) for row in db.execute(
+        "SELECT id, number, title FROM issues WHERE project_id=? AND id<>? ORDER BY number",
+        (issue["project_id"], issue["id"]))]
+
+
+def predecessors(db: Connection, issue: dict) -> str:
+    rows = db.execute("""SELECT i.number FROM issue_dependencies d
+                         JOIN issues i ON i.id=d.predecessor_id
+                         WHERE d.project_id=? AND d.successor_id=? ORDER BY i.number""",
+                      (issue["project_id"], issue["id"]))
+    return ", ".join(str(row[0]) for row in rows)
+
+
+def forbidden_links(db: Connection, project_id: int, issue_id: int) -> set[int]:
+    """Issues already pointing transitively at this issue cannot be its prerequisites."""
+    rows = db.execute("""
+        WITH RECURSIVE edges(child, parent) AS (
+            SELECT id, parent_id FROM issues WHERE project_id=? AND parent_id IS NOT NULL
+            UNION ALL
+            SELECT successor_id, predecessor_id FROM issue_dependencies WHERE project_id=?
+        ), forbidden(id) AS (
+            SELECT ?
+            UNION
+            SELECT child FROM edges JOIN forbidden ON parent=forbidden.id
+        ) SELECT id FROM forbidden
+    """, (project_id, project_id, issue_id))
+    return {row[0] for row in rows}
+
+
+def replace_dependencies(db: Connection, issue: dict, ids: set[int]) -> None:
+    key = (issue["project_id"], issue["id"])
+    db.execute("DELETE FROM issue_dependencies WHERE project_id=? AND successor_id=?", key)
+    db.executemany("INSERT INTO issue_dependencies(project_id, successor_id, predecessor_id) VALUES (?,?,?)",
+                   [(*key, predecessor) for predecessor in ids])

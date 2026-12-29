@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from app.core.forms import FormData, is_partial
 
-from .schemas import BacklogEdit, BoardMove, IssueCreate, IssueMove, IssueType, Methodology, Priority, ProjectCreate, WipLimit
+from .schemas import BacklogEdit, BoardMove, IssueCreate, IssueDetails, IssueMove, IssueType, Methodology, Priority, ProjectCreate, WipLimit
 from .service import DuplicateKey, InvalidMove, IssueService, NotFound, ProjectService, StaleVersion, WipFull
 
 router = APIRouter()
@@ -37,6 +37,10 @@ def render(request: Request, project_id: int | None = None, number: int | None =
     else:
         context = service.detail(project_id, number)
         page = "issue" if number is not None else "project"
+    drawer = request.query_params.get("drawer")
+    if number is not None and is_partial(request) and drawer in ("board", "backlog"):
+        return render_list(request, project_id, drawer, status=status, drawer=context["issues"][0],
+                           values=data, errors=errors)
     context.update(partial=is_partial(request), page=page,
                    csrf=request.app.state.csrf, values=data or {}, errors=errors or {})
     return templates.TemplateResponse(request=request, name=f"pages/{page}.html",
@@ -51,7 +55,8 @@ def created(request: Request, project_id: int, number: int | None = None):
     if not is_partial(request):
         return RedirectResponse(url, status_code=303)
     response = render(request, project_id, number)
-    response.headers["HX-Push-Url"] = url
+    if request.query_params.get("drawer") not in ("board", "backlog"):
+        response.headers["HX-Push-Url"] = url
     return response
 
 
@@ -167,7 +172,8 @@ def list_url(pid: int, page: str, filters: dict) -> str:
     return f"/projects/{pid}/{page}" + ("?" + urlencode(filters) if filters else "")
 
 
-def render_list(request: Request, pid: int, page: str, edit=None, error="", status=200, focus=None):
+def render_list(request: Request, pid: int, page: str, edit=None, error="", status=200, focus=None,
+                drawer=None, values=None, errors=None):
     service = ProjectService(request.app.state.settings.database_path)
     context = service.detail(pid, board=page == "board")
     filters = list_filters(request, page)
@@ -186,6 +192,7 @@ def render_list(request: Request, pid: int, page: str, edit=None, error="", stat
         for row in visible:
             lanes[row["state_id"]]["cards"].append(row)
     context.update(partial=is_partial(request), page=page, csrf=request.app.state.csrf,
+                   drawer=drawer, values=values or {}, errors=errors or {},
                    filters=filters, epics=epics, visible=visible, edit=edit, error=error, focus=focus,
                    url=list_url(pid, page, filters), query=urlencode(filters))
     return templates.TemplateResponse(request=request, name=f"pages/{page}.html", context=context,
@@ -239,3 +246,21 @@ def board_limit(request: Request, project_id: str, code: str, data: FormData):
     except StaleVersion:
         return render_list(request, pid, "board", error="Настройки изменились. Проверьте лимиты.", status=409)
     return refreshed(request, pid, "board", focus=code)
+
+
+@router.post("/projects/{project_id}/issues/{number}/details")
+def edit_details(request: Request, project_id: str, number: str, data: FormData):
+    pid, num = identifier(project_id), identifier(number)
+    try:
+        command = IssueDetails.model_validate(data)
+        IssueService(request.app.state.settings.database_path).edit_details(pid, num, command)
+    except ValidationError:
+        message = "Проверьте название, длину полей, даты и номера зависимостей."
+    except InvalidMove:
+        message = "Проверьте порядок дат и связи. Допустимы только задачи проекта без циклов."
+    except StaleVersion:
+        return render(request, pid, num, errors={"details": "Задача уже изменилась. Показаны актуальные данные."},
+                      status=409)
+    else:
+        return created(request, pid, num)
+    return render(request, pid, num, data=data, errors={"details": message}, status=422)

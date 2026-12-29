@@ -7,7 +7,7 @@ from app.db.connection import connect
 from app.db.uow import unit_of_work
 
 from . import repository as repo
-from .schemas import BacklogEdit, BoardMove, IssueCreate, IssueMove, ProjectCreate, WipLimit
+from .schemas import BacklogEdit, BoardMove, IssueCreate, IssueDetails, IssueMove, ProjectCreate, WipLimit
 
 
 class InvalidMove(Exception):
@@ -83,7 +83,7 @@ class ProjectService:
             raise NotFound
         with connect(self.path) as db:
             db.row_factory = Row
-            if board:
+            if board or number is not None:
                 db.execute("BEGIN")
             projects = repo.projects(db, project_id)
             if not projects:
@@ -97,6 +97,8 @@ class ProjectService:
             if number is not None:
                 issue = issues[0]
                 issue["moves"] = available_moves(issue, repo.transitions(db, issue["state_id"]))
+                issue["predecessors"] = repo.predecessors(db, issue)
+                issue["related"] = repo.related_issues(db, issue)
                 issue["history"] = repo.issue_history(db, issue["id"], day)
             result = {"project": projects[0], "issues": issues, "virtual_date": day}
             if board:
@@ -190,6 +192,34 @@ class IssueService:
                 payload["changes"] = {"rank": [issue["rank"], rank]}
             event = repo.audit(db, project_id, event_type, payload, issue["id"])
             return Moved(issue["id"], version, event)
+
+    def edit_details(self, project_id: int, number: int, data: IssueDetails) -> None:
+        with unit_of_work(self.path) as db:
+            db.row_factory = Row
+            rows = repo.issues(db, project_id, number)
+            if not rows:
+                raise NotFound
+            issue = rows[0]
+            if issue["version"] != data.expected_version:
+                raise StaleVersion
+            if data.start_date and data.due_date and data.start_date > data.due_date:
+                raise InvalidMove
+            by_number = {row["number"]: row["id"] for row in repo.related_issues(db, issue)}
+            try:
+                ids = {by_number[int(n)] for n in data.predecessors.split(", ") if n}
+            except KeyError:
+                raise InvalidMove from None
+            links = ids.copy()
+            if data.parent_id is not None:
+                if data.parent_id not in by_number.values():
+                    raise InvalidMove
+                links.add(data.parent_id)
+            if links and links & repo.forbidden_links(db, project_id, issue["id"]):
+                raise InvalidMove
+            issue["predecessors"] = repo.predecessors(db, issue)
+            if data.predecessors != issue["predecessors"]:
+                repo.replace_dependencies(db, issue, ids)
+            self._record_edit(db, project_id, issue, data.model_dump(exclude={"expected_version"}))
 
     def refine(self, project_id: int, number: int, data: BacklogEdit) -> None:
         with unit_of_work(self.path) as db:

@@ -1,0 +1,8 @@
+{% if drawer %}
+<dialog class="issue-drawer" aria-label="Задача {{ project.key }}-{{ drawer.number }}" data-number="{{ drawer.number }}">
+  <button type="button" class="secondary" data-close-drawer autofocus>Закрыть</button>
+  {% with issue=drawer, page="issue", suffix="?drawer=" ~ page ~ "&" ~ query %}
+    {% include "components/issue.html" %}
+  {% endwith %}
+</dialog>
+{% endif %}

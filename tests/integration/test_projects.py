@@ -559,3 +559,77 @@ async def test_drop_same_position_and_blocker_preservation(backlog):
         assert db.execute("SELECT rank, version FROM issues WHERE id=3").fetchone() == (1, 3)
         assert db.execute("SELECT reason, resolved_date FROM issue_blockers").fetchall() == [("wait", None)]
         assert db.execute("SELECT count(*) FROM issue_status_history").fetchone() == (3,)
+
+
+async def test_issue_details_and_links(web):
+    browser, token, settings = web
+    for pid, key in enumerate(["PM", "OTHER"], 1):
+        await browser.post("/projects", data={**token, **PROJECT, "key": key})
+        for _ in range(3):
+            await browser.post(f"/projects/{pid}/issues", data={**token, **ISSUE})
+    url = "/projects/1/issues/"
+    data = {**token, "expected_version": 1, "title": "Изменено", "description": "Текст",
+            "priority": "High", "acceptance_criteria": "<script>AC</script>",
+            "labels": "api, UI, api", "start_date": "2026-03-01", "due_date": "2026-03-02",
+            "parent_id": "2", "predecessors": "3"}
+    hx = {"HX-Request": "true"}
+    edit = url + "1/details?drawer=board&priority=High"
+    result = await browser.post(edit, data=data, headers=hx)
+    assert result.status_code == 200 and "<dialog" in result.text
+    assert "api, UI" in result.text and "&lt;script&gt;AC" in result.text
+    assert "hx-push-url" not in result.headers
+    assert (await browser.post(edit, data=data, headers=hx)).status_code == 409
+    for patch in ({"parent_id": "1"}, {"parent_id": "4"}, {"predecessors": "1"},
+                  {"predecessors": "4"}, {"start_date": "2026-02-29"},
+                  {"due_date": "2026-02-28"}, {"title": " "}):
+        response = await browser.post(edit, headers=hx, data={**data, "expected_version": 2, **patch})
+        assert response.status_code == 422 and 'role="alert"' in response.text
+    for number, parent, predecessors in [(2, "1", ""), (3, "", "1"), (2, "", "1")]:
+        result = await browser.post(url + f"{number}/details", data={
+            **data, "parent_id": parent, "predecessors": predecessors})
+        assert result.status_code == 422
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT version FROM issues ORDER BY id").fetchall() == [(2,)] + [(1,)] * 5
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+    async with client(settings) as restarted:
+        page = await restarted.get(url + "1")
+        assert "2026-03-02" in page.text and "Изменено" in page.text
+        assert 'name="predecessors" value="3"' in page.text
+        assert "<script>AC" not in page.text
+    clear = {**data, "expected_version": 2, "parent_id": "", "predecessors": "", "labels": ""}
+    assert (await browser.post(url + "1/details", data=clear)).status_code == 303
+    assert (await browser.post(url + "2/details", data={
+        **data, "parent_id": "1", "predecessors": ""})).status_code == 303
+
+
+async def test_detail_upgrade_and_failed_audit(tmp_path):
+    from app.db.migrate import MIGRATIONS
+
+    previous = tmp_path / "previous"
+    previous.mkdir()
+    for script in sorted(MIGRATIONS.glob("*.sql"))[:5]:
+        (previous / script.name).write_bytes(script.read_bytes())
+    settings = Settings(tmp_path)
+    path = settings.database_path
+    migrate(path, previous)
+    async with client(settings) as browser:
+        page = await browser.get("/projects")
+        token = {"csrf": re.search('name="csrf" value="([^"]+)"', page.text)[1]}
+        await browser.post("/projects", data={**token, **PROJECT})
+        for _ in range(2):
+            await browser.post("/projects/1/issues", data={**token, **ISSUE})
+        migrate(path)
+        migrate(path)
+        with connect(path) as db:
+            assert db.execute("SELECT title, labels, parent_id FROM issues").fetchall() == [
+                (ISSUE["title"], "", None)] * 2
+            db.execute("""CREATE TRIGGER reject_edit BEFORE INSERT ON domain_events
+                          BEGIN SELECT RAISE(ABORT, 'audit failed'); END""")
+        with pytest.raises(sqlite3.IntegrityError, match="audit failed"):
+            await browser.post("/projects/1/issues/1/details", data={
+                **token, "expected_version": 1, "title": "Failed", "description": "",
+                "priority": "Low", "acceptance_criteria": "", "labels": "", "parent_id": "",
+                "predecessors": "2", "start_date": "", "due_date": ""})
+        with connect(path) as db:
+            assert db.execute("SELECT * FROM issue_dependencies").fetchall() == []
+            assert db.execute("SELECT title, version FROM issues WHERE id=1").fetchone() == (ISSUE["title"], 1)

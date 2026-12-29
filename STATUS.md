@@ -1,5 +1,13 @@
 # Development status — architecture kit v1.4
 
+## F1 developer commands and local acceptance (2026-12-29, task/NIRA-006)
+
+- macOS arm64, Python 3.12.13. Clean temporary checkout of setup inputs, make setup twice exited 0. Existing environment setup twice also exited 0.
+- Backup test initially failed with missing script (pytest exit 1). OPENROUTER_API_KEY='' .venv/bin/python -m pytest -q tests/integration/test_dev.py exited 0 (2 passed). Separate restore, integrity, invalid input and overwrite protection verified.
+- make check exited 0 (compileall, 21 tests, 1 repeated ASGI restart smoke, existing FastAPI/OpenTelemetry deprecation warning).
+- Temporary NIRA_DATA_DIR, empty OpenRouter key. make migrate twice and make backup with explicit DB and OUTPUT exited 0. HTTPX harness exited 0 after two python3 scripts/dev.py run launches on 127.0.0.1:8000, health 200, project and issue POST 303, persisted list and detail after process restart. Both servers stopped via SIGTERM (-15).
+- Astra bootstrap timing and Python 3.10 execution unverified. F1 closure review pending NIRA-007.
+
 ## F1 shell and HTMX (2026-12-29, task/NIRA-005)
 
 - Responsive navigation, theme persistence and server virtual date. Local HTMX 2.0.11 (0BSD), verified archive integrity. Full forms use 303 and HTMX returns fragments. Host middleware and shared Origin/CSRF checks cover both.

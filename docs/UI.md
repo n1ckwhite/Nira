@@ -2,6 +2,14 @@
 
 Desktop-first; Jira functionality + Linear visual restraint; own NIRA brand. Fixed visual baseline, not a request for new design exploration. Russian UI, established English PM terms. Do not copy Atlassian/Linear logos or proprietary assets. No external fonts/CDN/UI frameworks. Implement only screens required by current task; no fake data or dead controls. Read only the relevant section of this file.
 
+## UI context budget — on demand
+- Backend-only task: do not load this file or web-ui skill.
+- Foundation: implement approved tokens, shared shell and needed common components once. Do not generate alternative themes or speculative components.
+- New screen: locate exact heading in section 5 (e.g. `rg -n '^### Board —' docs/UI.md`, or native search/Git grep fallback), read that subsection up to next heading. Read only missing shared constraints and relevant existing CSS/Jinja components. Reuse implemented tokens, do not reload the full palette or regenerate styles.
+- Component fix: inspect its current template/CSS, direct usages and relevant rule only; do not load all 17 blueprints. No duplicate searches, reference images, internet design exploration or full-page dumps by default.
+- Visual verification: inspect changed screen/component in both themes and necessary responsive/keyboard states. Check directly affected consumers if shared CSS/layout changes; no full 17-screen sweep unless a regression risk or phase gate requires it. Use concise evidence, no redundant screenshots. If browser unavailable, record limitation rather than claim visual pass.
+- Expand scope only for specific missing facts, accessibility, shared dependencies or required acceptance. Keep existing functional and security checks. Actual token savings require measurement; no benchmark task required.
+
 ## 1. Tokens — exact CSS baseline
 Create these files when implementing Foundation (not in the documentation kit): app/static/css/tokens.css, base.css, components.css. Import in that order. Use variables rather than per-screen hex values. Default Light, optional Dark via data-theme on root; persist preference locally, no change to domain state. Same component structure in both themes.
 

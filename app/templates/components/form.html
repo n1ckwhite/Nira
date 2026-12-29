@@ -1,0 +1,26 @@
+{% macro field(name, label, limit=None, options=None, multiline=false) %}
+<label>{{ label }}
+  {% if options %}
+  <select name="{{ name }}" required>
+    {% for item in options %}
+    <option{% if values.get(name) == item %} selected{% endif %}>{{ item }}</option>
+    {% endfor %}
+  </select>
+  {% elif multiline %}
+  <textarea name="{{ name }}" rows="3" maxlength="{{ limit }}">{{ values.get(name, '') }}</textarea>
+  {% else %}
+  <input name="{{ name }}" value="{{ values.get(name, '') }}" maxlength="{{ limit }}" required>
+  {% endif %}
+  {% if name in errors %}<span role="alert">{{ errors[name] }}</span>{% endif %}
+</label>
+{% endmacro %}
+
+{% macro form(action, button) %}
+<form method="post" action="{{ action }}">
+  <h2>{{ button }}</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if errors %}<span role="alert">Проверьте поля формы.</span>{% endif %}
+  {{ caller() }}
+  <button type="submit">{{ button }}</button>
+</form>
+{% endmacro %}

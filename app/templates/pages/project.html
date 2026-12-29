@@ -1,0 +1,28 @@
+{% extends "layouts/base.html" %}
+{% from "components/form.html" import form, field with context %}
+{% block title %}{{ project.name }}{% endblock %}
+{% block content %}
+<h1>{{ project.name }}</h1>
+<p>{{ project.key }} · {{ project.methodology }} · <span class="badge">{{ project.state }}</span></p>
+{% if project.goal %}<p class="description">{{ project.goal }}</p>{% endif %}
+<div class="columns">
+  <section>
+    <h2>Задачи</h2>
+    {% if issues %}
+    <table>
+      <thead><tr><th>Ключ</th><th>Название</th><th>Тип</th><th>Статус</th></tr></thead>
+      <tbody>{% for i in issues %}
+        <tr><td><a href="/projects/{{ project.id }}/issues/{{ i.number }}">{{ project.key }}-{{ i.number }}</a></td>
+          <td>{{ i.title }}</td><td>{{ i.type }}</td><td><span class="badge">{{ i.state }}</span></td></tr>
+      {% endfor %}</tbody>
+    </table>
+    {% else %}В проекте пока нет задач.{% endif %}
+  </section>
+  {% call form('/projects/' ~ project.id ~ '/issues', 'Создать задачу') %}
+    {{ field('title', 'Название задачи', 200) }}
+    {{ field('type', 'Тип', options=types) }}
+    {{ field('priority', 'Приоритет', options=priorities) }}
+    {{ field('description', 'Описание (необязательно)', 5000, multiline=true) }}
+  {% endcall %}
+</div>
+{% endblock %}

@@ -1,5 +1,11 @@
 # Development status — architecture kit v1.4
 
+## F1 projects and issues (2026-12-29, task/NIRA-004)
+
+- Full-page HTML create/list/read, transactional workflow copies and audit. Baseline Host/Origin/CSRF checks. Shared navigation and HTMX remain in F1.
+- Initial GET /projects returned 404 before implementation. Oversized ID regression reproduced and fixed. Final targeted 7 and full 16 tests passed (exit 0, existing FastAPI/OpenTelemetry warning).
+- Uvicorn restart on a temporary database verified via HTTP. Headless Chrome inspected saved HTML for project list/conflict, project detail and issue detail in both themes. Astra and Python 3.10 unverified.
+
 ## F1 persistence (2026-12-29, task/NIRA-003)
 
 - SQLite 3.53.3, explicit per-operation connections, transactional writes, migration 001 and default workflow template. Project and issue creation are pending.

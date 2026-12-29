@@ -1,0 +1,83 @@
+import json
+from sqlite3 import Connection
+
+from .schemas import IssueCreate, ProjectCreate
+
+# Single local workspace until workspace selection is introduced.
+WORKSPACE = 1
+
+
+def initialize_workspace(db: Connection, today: str) -> None:
+    db.execute("""INSERT INTO workspaces(id, name, virtual_date) VALUES (?, 'NIRA', ?)
+                  ON CONFLICT(id) DO UPDATE SET virtual_date=excluded.virtual_date
+                  WHERE workspaces.virtual_date IS NULL""", (WORKSPACE, today))
+
+
+def insert_project(db: Connection, data: ProjectCreate) -> int | None:
+    result = db.execute("""INSERT INTO projects(workspace_id, key, name, methodology, goal)
+                           VALUES (?, ?, ?, ?, ?) ON CONFLICT(workspace_id, key) DO NOTHING""",
+                        (WORKSPACE, data.key, data.name, data.methodology, data.goal))
+    return result.lastrowid if result.rowcount else None
+
+
+def copy_workflow(db: Connection, project_id: int) -> None:
+    template = db.execute("SELECT id, name FROM workflows WHERE project_id IS NULL").fetchone()
+    if template is None:
+        raise RuntimeError("Missing workflow template")
+    source, name = template
+    target = db.execute("INSERT INTO workflows(project_id, name) VALUES (?, ?)",
+                        (project_id, name)).lastrowid
+    db.execute("""INSERT INTO workflow_states(workflow_id, code, name, category, position)
+                  SELECT ?, code, name, category, position FROM workflow_states
+                  WHERE workflow_id=?""", (target, source))
+    db.execute("""INSERT INTO workflow_transitions(workflow_id, from_state_id, to_state_id)
+                  SELECT ?, a.id, b.id FROM workflow_transitions t
+                  JOIN workflow_states f ON f.id=t.from_state_id
+                  JOIN workflow_states d ON d.id=t.to_state_id
+                  JOIN workflow_states a ON a.workflow_id=? AND a.code=f.code
+                  JOIN workflow_states b ON b.workflow_id=? AND b.code=d.code
+                  WHERE t.workflow_id=?""", (target, target, target, source))
+
+
+def insert_issue(db: Connection, project_id: int, data: IssueCreate) -> tuple[int, int]:
+    state = db.execute("""SELECT w.id, s.id FROM workflows w
+                          JOIN workflow_states s ON s.workflow_id=w.id
+                          WHERE w.project_id=? AND s.code='backlog'""", (project_id,)).fetchone()
+    if state is None:
+        raise RuntimeError("Missing initial workflow state")
+    number, rank = db.execute("""SELECT COALESCE(MAX(number),0)+1, COALESCE(MAX(rank),0)+1
+                                 FROM issues WHERE project_id=?""", (project_id,)).fetchone()
+    result = db.execute("""INSERT INTO issues(project_id, number, workflow_id, state_id,
+                           title, description, type, priority, rank) VALUES (?,?,?,?,?,?,?,?,?)""",
+                        (project_id, number, *state, data.title, data.description,
+                         data.type, data.priority, rank))
+    return result.lastrowid, number
+
+
+def audit(db: Connection, project_id: int, event: str, payload: dict,
+          issue_id: int | None = None) -> int:
+    return db.execute("""INSERT INTO domain_events(workspace_id, project_id, issue_id,
+                         actor, event_type, payload, virtual_date)
+                         SELECT id, ?, ?, 'user', ?, ?, virtual_date FROM workspaces WHERE id=?""",
+                      (project_id, issue_id, event, json.dumps(payload, ensure_ascii=False),
+                       WORKSPACE)).lastrowid
+
+
+def projects(db: Connection, project_id: int | None = None) -> list[dict]:
+    sql = "SELECT id, key, name, methodology, state, goal FROM projects WHERE workspace_id=?"
+    args = (WORKSPACE,)
+    if project_id is not None:
+        sql += " AND id=?"
+        args += (project_id,)
+    return [dict(row) for row in db.execute(sql + " ORDER BY id DESC", args)]
+
+
+def issues(db: Connection, project_id: int, number: int | None = None) -> list[dict]:
+    sql = """SELECT i.number, i.title, i.description, i.type, i.priority, s.name AS state
+             FROM issues i JOIN workflow_states s ON i.state_id=s.id
+             JOIN projects p ON p.id=i.project_id WHERE p.workspace_id=? AND p.id=?"""
+    args = (WORKSPACE, project_id)
+    if number is not None:
+        sql += " AND i.number=?"
+        args += (number,)
+    return [dict(row) for row in db.execute(sql + " ORDER BY i.rank", args)]

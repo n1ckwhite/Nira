@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} · NIRA</title>
+  {% for sheet in ['tokens', 'base', 'components'] %}
+  <link rel="stylesheet" href="/static/css/{{ sheet }}.css">
+  {% endfor %}
+</head>
+<body>
+  <header><nav><strong>NIRA</strong> <a href="/projects">Проекты</a>
+    {% block trail %}{% endblock %}
+  </nav></header>
+  <main>{% block content %}{% endblock %}</main>
+</body>
+</html>

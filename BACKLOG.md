@@ -9,7 +9,7 @@
 | NIRA-001 | F0 | DONE | Проверить репозиторий и целевое окружение | — | Записаны фактические OS/Python/SQLite, ограничения и доступные команды; неизвестное помечено. |
 | NIRA-002 | F1 | DONE | App factory, config и bootstrap | NIRA-001 | Приложение импортируется; локальный запуск и health endpoint; зависимости закреплены после проверки. |
 | NIRA-003 | F1 | DONE | SQLite, UoW и migration 001 | NIRA-002 | Чистая база, seed workflow, FK, rollback, migration checksum и повторный запуск проверены. |
-| NIRA-004 | F1 | TODO | Создание проекта и задачи | NIRA-003 | Две рабочие HTML-формы, list/read, валидация, уникальный ключ и audit; данные сохраняются после рестарта. |
+| NIRA-004 | F1 | DONE | Создание проекта и задачи | NIRA-003 | Две рабочие HTML-формы, list/read, валидация, уникальный ключ и audit; данные сохраняются после рестарта. |
 | NIRA-005 | F1 | TODO | Jira layout и HTMX | NIRA-004 | Локальный HTMX с лицензией, partial/full forms, Host/Origin/CSRF, видимые ошибки, навигация только к рабочим экранам. |
 | NIRA-006 | F1 | TODO | Команды разработки и приёмка F1 | NIRA-005 | setup/run/test/lint/migrate/smoke/check/backup или явные отложенные gates; temp DB, README, тест рестарта. |
 | NIRA-007 | F1 | TODO | Закрыть F1 | NIRA-006 | Фактические результаты acceptance, ADR и состояние обновлены; нет критических заглушек. |

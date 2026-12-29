@@ -7,7 +7,7 @@ from app.db.connection import connect
 from app.db.uow import unit_of_work
 
 from . import repository as repo
-from .schemas import BacklogEdit, IssueCreate, IssueMove, ProjectCreate, WipLimit
+from .schemas import BacklogEdit, BoardMove, IssueCreate, IssueMove, ProjectCreate, WipLimit
 
 
 class InvalidMove(Exception):
@@ -149,7 +149,7 @@ class IssueService:
             event = repo.audit(db, project_id, "issue.created", payload, issue_id)
             return Created(issue_id, event, number)
 
-    def move(self, project_id: int, number: int, data: IssueMove) -> Moved:
+    def move(self, project_id: int, number: int, data: IssueMove) -> Moved | None:
         with unit_of_work(self.path) as db:
             db.row_factory = Row
             rows = repo.issues(db, project_id, number)
@@ -158,6 +158,13 @@ class IssueService:
             issue = rows[0]
             if issue["version"] != data.expected_version:
                 raise StaleVersion
+            requested_rank = data.rank if isinstance(data, BoardMove) else None
+            rank = requested_rank if requested_rank is not None else issue["rank"]
+            if requested_rank is not None and data.target == issue["code"]:
+                if data.reason:
+                    raise InvalidMove
+                self._shift_ranks(db, project_id, issue, rank)
+                return self._record_edit(db, project_id, issue, {"rank": rank})
             options = available_moves(issue, repo.transitions(db, issue["state_id"]))
             target = next((item for item in options if item["code"] == data.target), None)
             if target is None or bool(data.reason) != (data.target == "block"):
@@ -169,13 +176,18 @@ class IssueService:
             limit = target.get("wip_limit")
             if limit is not None and repo.lane_count(db, project_id, state_id) >= limit:
                 raise WipFull(target["name"], limit)
-            if not repo.apply_move(db, project_id, issue, state_id, data.reason, day):
+            if rank != issue["rank"] and "id" not in target:
+                raise InvalidMove
+            self._shift_ranks(db, project_id, issue, rank)
+            if not repo.apply_move(db, project_id, issue, state_id, data.reason, day, rank):
                 raise StaleVersion
             version = issue["version"] + 1
             event_type = {"block": "issue.blocked", "unblock": "issue.unblocked"}.get(
                 data.target, "issue.moved")
             payload = {"from": issue["code"], "to": data.target if "id" in target else issue["code"],
                        "version": version, "blocked": bool(data.reason), "reason": data.reason}
+            if rank != issue["rank"]:
+                payload["changes"] = {"rank": [issue["rank"], rank]}
             event = repo.audit(db, project_id, event_type, payload, issue["id"])
             return Moved(issue["id"], version, event)
 
@@ -195,23 +207,33 @@ class IssueService:
             )):
                 raise InvalidMove
 
-            # Free the source slot, then fill the gap one row at a time.
-            source, target = current["rank"], data.rank
-            if source != target:
-                repo.park_rank(db, current["id"], len(rows) + 1)
-                step = 1 if target > source else -1
-                for rank in range(source + step, target + step, step):
-                    self._record_edit(db, project_id, rows[rank - 1], {"rank": rank - step})
+            self._shift_ranks(db, project_id, current, data.rank, rows)
             self._record_edit(db, project_id, current, data.model_dump(exclude={"expected_version"}))
 
+    def _shift_ranks(self, db, project_id: int, current: dict, target: int,
+                     rows: list[dict] | None = None) -> None:
+        source = current["rank"]
+        if source == target:
+            return
+        if rows is None:
+            rows = repo.issues(db, project_id)
+        if not 1 <= target <= len(rows):
+            raise InvalidMove
+        # The caller writes the final position and version in this transaction.
+        repo.park_rank(db, current["id"], len(rows) + 1)
+        step = 1 if target > source else -1
+        for rank in range(source + step, target + step, step):
+            self._record_edit(db, project_id, rows[rank - 1], {"rank": rank - step})
+
     @staticmethod
-    def _record_edit(db, project_id: int, issue: dict, values: dict) -> None:
+    def _record_edit(db, project_id: int, issue: dict, values: dict) -> Moved | None:
         changes = {key: [issue[key], value] for key, value in values.items() if issue[key] != value}
         if not changes:
             return
         if not repo.refine(db, issue, values):
             raise StaleVersion
-        repo.audit(db, project_id, "issue.refined", {
+        event = repo.audit(db, project_id, "issue.refined", {
             "version": issue["version"] + 1, "state": issue["code"],
             "reason": issue["reason"], "changes": changes,
         }, issue["id"])
+        return Moved(issue["id"], issue["version"] + 1, event)

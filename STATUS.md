@@ -1,5 +1,10 @@
 # Development status — architecture kit v1.4
 
+## F2 in progress (2026-12-29, NIRA-012)
+
+- Board drag and drop and keyboard controls submit versioned status and project rank together. The server validates and audits the full update before replacing the board.
+- make check exited 0 with 39 tests and repeated restart smoke. Headless Chrome verified native drag within and across columns, filtered ordering, rejection and keyboard rank changes in light and dark layouts.
+
 ## F2 in progress (2026-12-29, NIRA-011)
 
 - Board uses project workflow order, shared filters and keyboard forms. Migration 005 adds optional active-state WIP limits. All issue moves check capacity transactionally.

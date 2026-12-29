@@ -54,6 +54,15 @@ class IssueMove(Versioned):
     reason: str = Field(default="", max_length=500)
 
 
+class BoardMove(IssueMove):
+    rank: int | None = Field(default=None, gt=0, le=2**63 - 1)
+
+    @field_validator("rank", mode="before")
+    @classmethod
+    def positive_rank(cls, value):
+        return cls.positive_integer(value)
+
+
 class BacklogEdit(Versioned):
     rank: int = Field(gt=0, le=2**63 - 1)
     priority: Priority

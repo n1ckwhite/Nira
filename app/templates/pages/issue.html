@@ -24,6 +24,7 @@
       {% if not change.old_status %}Задача создана · {{ change.new_status }}
       {% elif change.old_status != change.new_status %}{{ change.old_status }} → {{ change.new_status }}{% if change.old_reason %} ·{% endif %}
       {% endif %}
+      {% if change.changes %} · Позиция {{ change.changes.rank[0] }} → {{ change.changes.rank[1] }}{% endif %}
       {% if change.new_reason %}Блокировка · {{ change.new_reason }}
       {% elif change.old_reason %}Снята блокировка · {{ change.old_reason }}{% endif %}
     {% endif %}

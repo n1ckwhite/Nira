@@ -98,10 +98,10 @@ def transitions(db: Connection, state_id: int) -> list[dict]:
 
 
 def apply_move(db: Connection, project_id: int, issue: dict, state_id: int,
-               reason: str, day: str) -> bool:
-    updated = db.execute("""UPDATE issues SET state_id=?, version=version+1
+               reason: str, day: str, rank: int) -> bool:
+    updated = db.execute("""UPDATE issues SET state_id=?, rank=?, version=version+1
                             WHERE project_id=? AND id=? AND version=?""",
-                         (state_id, project_id, issue["id"], issue["version"]))
+                         (state_id, rank, project_id, issue["id"], issue["version"]))
     if not updated.rowcount:
         return False
     if reason:
@@ -132,8 +132,8 @@ def issue_history(db: Connection, issue_id: int, as_of_day: str) -> list[dict]:
     for row in rows:
         item = dict(row)
         payload = item.pop("payload")
-        if item["event_type"] == "issue.refined":
-            item["changes"] = json.loads(payload)["changes"]
+        if item["event_type"] in ("issue.refined", "issue.moved"):
+            item["changes"] = json.loads(payload).get("changes", {})
         history.append(item)
     return history
 

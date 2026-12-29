@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from app.core.forms import FormData, is_partial
 
-from .schemas import BacklogEdit, IssueCreate, IssueMove, IssueType, Methodology, Priority, ProjectCreate, WipLimit
+from .schemas import BacklogEdit, BoardMove, IssueCreate, IssueMove, IssueType, Methodology, Priority, ProjectCreate, WipLimit
 from .service import DuplicateKey, InvalidMove, IssueService, NotFound, ProjectService, StaleVersion, WipFull
 
 router = APIRouter()
@@ -125,13 +125,14 @@ def board_move(request: Request, project_id: str, number: str, data: FormData):
 
 def submit_move(request: Request, pid: int, num: int, data: dict, *, board: bool):
     try:
-        command = IssueMove.model_validate(data)
+        command = (BoardMove if board else IssueMove).model_validate(data)
         IssueService(request.app.state.settings.database_path).move(pid, num, command)
     except ValidationError:
-        message = "Проверьте действие, версию задачи и причину блокировки (до 500 символов)."
+        message = "Проверьте действие, позицию, версию задачи и причину блокировки (до 500 символов)."
         status = 422
     except InvalidMove:
-        message = "Недопустимый переход. Для блокировки укажите причину."
+        message = ("Недопустимый переход или позиция. Проверьте доступные действия и порядок задач."
+                   if board else "Недопустимый переход. Для блокировки укажите причину.")
         status = 422
     except StaleVersion:
         message = "Задача уже изменилась. Проверьте текущий статус и выберите действие заново."

@@ -501,3 +501,61 @@ async def test_last_wip_slot_is_atomic_and_project_scoped(backlog):
     async with client(settings) as restarted:
         page = await restarted.get(BOARD)
         assert "WIP проекта · 1" in page.text and "WIP 1 / 1" in page.text
+
+
+async def test_drop_combines_status_rank_and_history(backlog):
+    browser, data, settings = backlog
+    path = BOARD + "/issues/3/move?type=Bug"
+    form = {"csrf": data["csrf"], "target": "todo", "expected_version": "1", "rank": "1"}
+    result = await browser.post(path, data=form, headers=HX)
+    assert result.status_code == 200 and result.headers["HX-Replace-Url"] == BOARD + "?type=Bug"
+    assert 'draggable="true"' in result.text and 'name="rank"' in result.text
+    assert (await browser.post(path, data=form, headers=HX)).status_code == 409
+    async with client(settings) as restarted:
+        page = await restarted.get("/projects/1/issues/3")
+        assert "Backlog → To Do" in page.text and "Позиция 3 → 1" in page.text
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT number, version FROM issues ORDER BY rank").fetchall() == [
+            (3, 2), (1, 2), (2, 2)]
+        assert db.execute("SELECT count(*) FROM issue_change_history").fetchone() == (6,)
+    # Reordering in the same lane must not create a status transition.
+    path = BOARD + "/issues/1/move"
+    reorder = dict(form, target="backlog", expected_version="2", rank="3")
+    assert (await browser.post(path, data=reorder)).status_code == 303
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT number FROM issues ORDER BY rank").fetchall() == [(3,), (2,), (1,)]
+        assert db.execute("SELECT count(*) FROM issue_status_history").fetchone() == (4,)
+
+
+async def test_drop_rejection_and_late_failure_restore_ranks(backlog):
+    browser, data, settings = backlog
+    path = BOARD + "/issues/3/move"
+    form = {"csrf": data["csrf"], "target": "todo", "expected_version": "1", "rank": "1"}
+    for invalid in [dict(target="done"), dict(rank="4"), dict(rank="0"), dict(rank="1.0")]:
+        result = await browser.post(path, data=form | invalid, headers=HX)
+        assert result.status_code == 422 and 'role="alert"' in result.text
+        assert result.text.index("PM-1</a>") < result.text.index("PM-3</a>")
+    with connect(settings.database_path) as db:
+        db.execute("""CREATE TRIGGER reject_drop BEFORE INSERT ON issue_status_history
+                      BEGIN SELECT RAISE(ABORT, 'drop failed'); END""")
+        with pytest.raises(sqlite3.IntegrityError, match="drop failed"):
+            await browser.post(path, data=form)
+        assert db.execute("SELECT rank, version FROM issues ORDER BY id").fetchall() == [
+            (1, 1), (2, 1), (3, 1)]
+        assert db.execute("SELECT count(*) FROM domain_events").fetchone() == (4,)
+
+
+async def test_drop_same_position_and_blocker_preservation(backlog):
+    browser, data, settings = backlog
+    path = BOARD + "/issues/3/move"
+    form = {"csrf": data["csrf"], "target": "backlog", "expected_version": "1", "rank": "3"}
+    assert (await browser.post(path, data=form, headers=HX)).status_code == 200
+    block = dict(form, target="block", reason="wait")
+    assert (await browser.post(path, data=block)).status_code == 303
+    reorder = dict(form, rank="1", expected_version="2")
+    assert (await browser.post(path, data=dict(reorder, target="todo"))).status_code == 422
+    assert (await browser.post(path, data=reorder)).status_code == 303
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT rank, version FROM issues WHERE id=3").fetchone() == (1, 3)
+        assert db.execute("SELECT reason, resolved_date FROM issue_blockers").fetchall() == [("wait", None)]
+        assert db.execute("SELECT count(*) FROM issue_status_history").fetchone() == (3,)

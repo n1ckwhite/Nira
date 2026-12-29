@@ -119,3 +119,8 @@ button:disabled { cursor: wait; opacity: .7; }
 .lane .columns { grid-template-columns: minmax(0, 1fr); }
 .lane article form { padding: var(--s1) 0; border: 0; }
 .board-warning { color: var(--danger); }
+.lane article[draggable="true"] { cursor: grab; }
+.lane article.dragging { opacity: .55; cursor: grabbing; }
+.lane .drop-before { box-shadow: 0 -3px var(--accent-text); }
+.lane .drop-after { box-shadow: 0 3px var(--accent-text); }
+.lane.drop-empty { outline: 2px dashed var(--accent-text); outline-offset: -2px; }

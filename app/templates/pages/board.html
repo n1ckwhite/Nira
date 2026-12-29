@@ -33,18 +33,24 @@
     {% endif %}
     {% for issue in lane.cards %}
     {% set key = project.key ~ '-' ~ issue.number %}
-    <article>
+    {% set action = base ~ '/issues/' ~ issue.number ~ '/move' ~ suffix %}
+    <article draggable="true" data-rank="{{ issue.rank }}">
+      <div hidden>
+        <form data-drop method="post" action="{{ action }}" hx-post="{{ action }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="expected_version" value="{{ issue.version }}">
+          <input type="hidden" name="target">
+          <input type="hidden" name="rank">
+        </form>
+      </div>
       <a{% if focus == issue.number %} data-board-focus{% endif %} href="/projects/{{ project.id }}/issues/{{ issue.number }}">{{ key }}</a> · {{ issue.type }} · {{ issue.priority }}
       <h3>{{ issue.title }}</h3>
       <p>SP {{ issue.sp if issue.sp is not none else '—' }} · План {{ issue.planned_minutes|duration or '—' }}</p>
       {% if issue.reason %}<p class="board-warning">Заблокировано · {{ issue.reason }}</p>{% endif %}
-      {% if issue.moves %}
       <details>
-        <summary aria-label="Действия для {{ key }}">Изменить статус</summary>
-        {% set action = base ~ '/issues/' ~ issue.number ~ '/move' ~ suffix %}
+        <summary aria-label="Действия для {{ key }}">Статус и позиция</summary>
         {% include "components/moves.html" %}
       </details>
-      {% endif %}
     </article>
     {% else %}<p>{{ 'Нет совпадений' if lane.count else 'Нет задач' }}</p>{% endfor %}
   </section>

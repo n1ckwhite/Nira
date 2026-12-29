@@ -4,17 +4,26 @@
 {% endmacro %}
 <div class="columns">
   {% set choices = issue.moves | rejectattr('code', 'equalto', 'block') | list %}
-  {% if choices %}
+  {% if choices or page == "board" %}
   <form method="post" action="{{ action }}" hx-post="{{ action }}" hx-disabled-elt="find button">
     {{ hidden_fields() }}
     <label>Действие
       <select name="target" required>
+        {% if page == "board" %}
+        <option value="{{ issue.code }}">Оставить {{ issue.state }}</option>
+        {% else %}
         <option value="">Выберите действие</option>
+        {% endif %}
         {% for item in choices %}
         <option value="{{ item.code }}">{{ item.name }}</option>
         {% endfor %}
       </select>
     </label>
+    {% if page == "board" %}
+    <label>Позиция в проекте
+      <input type="number" name="rank" min="1" max="{{ issues|length }}" value="{{ issue.rank }}" required>
+    </label>
+    {% endif %}
     <button type="submit">Применить</button>
   </form>
   {% endif %}

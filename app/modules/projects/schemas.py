@@ -253,3 +253,41 @@ class PhaseGate(PhaseTarget):
 
 class PhaseChange(PhaseTarget, PhaseDeadline):
     reason: str = Field(min_length=1, max_length=1000)
+
+
+class SmartGoal(Versioned):
+    specific: str = Field(min_length=1, max_length=2000)
+    measurable: str = Field(min_length=1, max_length=500)
+    achievable: str = Field(min_length=1, max_length=500)
+    relevant: str = Field(min_length=1, max_length=500)
+    due: date
+
+    @field_validator("due", mode="before")
+    @classmethod
+    def calendar_date(cls, value):
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            raise ValueError("Expected ISO date")
+        return value
+
+
+RequirementKind = Literal["ФТ", "НФТ", "Бизнес", "User Story"]
+
+
+class RequirementDraft(Versioned):
+    kind: RequirementKind
+    statement: str = Field(min_length=1, max_length=2000)
+    criteria: str = Field(min_length=1, max_length=2000)
+    links: str = Field(default="", max_length=1000)
+
+
+class RequirementTarget(Versioned):
+    number: int = Field(gt=0, le=2**63 - 1)
+
+    @field_validator("number", mode="before")
+    @classmethod
+    def validate_number(cls, value):
+        return cls.positive_integer(value)
+
+
+class RequirementRevision(RequirementDraft, RequirementTarget):
+    pass

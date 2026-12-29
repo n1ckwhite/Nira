@@ -64,7 +64,7 @@ def audit(db: Connection, project_id: int, event: str, payload: dict,
 
 
 def projects(db: Connection, project_id: int | None = None) -> list[dict]:
-    sql = "SELECT id, key, name, methodology, state, goal FROM projects WHERE workspace_id=?"
+    sql = "SELECT id, key, name, methodology, state, goal, version FROM projects WHERE workspace_id=?"
     args = (WORKSPACE,)
     if project_id is not None:
         sql += " AND id=?"
@@ -388,3 +388,52 @@ def save_phase_action(db: Connection, pid: int, action: str, values: dict, day: 
             db.execute("""UPDATE project_phases SET due=:due
                           WHERE project_id=:pid AND position=:position""", params)
     audit(db, pid, "phase." + action, values)
+
+
+def linked_requirements(db, issue):
+    return db.execute("""SELECT l.number, l.revision FROM requirement_issue_links l
+                         WHERE l.project_id=? AND l.issue_id=? AND l.revision=(
+                           SELECT MAX(v.revision) FROM requirement_versions v
+                           WHERE v.project_id=l.project_id AND v.number=l.number)
+                         ORDER BY l.number""", (issue["project_id"], issue["id"])).fetchall()
+
+
+def requirement_plan(db, pid):
+    goals = db.execute("SELECT * FROM smart_goals WHERE project_id=? ORDER BY version DESC", (pid,))
+    groups = {}
+    versions = {}
+    for row in db.execute("""SELECT * FROM requirement_versions WHERE project_id=?
+                             ORDER BY number DESC, revision DESC""", (pid,)):
+        item = dict(row, issues=[])
+        versions[row["number"], row["revision"]] = item
+        groups.setdefault(row["number"], []).append(item)
+    for link in db.execute("""SELECT l.number, l.revision, i.number AS issue_number
+                              FROM requirement_issue_links l JOIN issues i ON i.id=l.issue_id
+                              WHERE l.project_id=? ORDER BY i.number""", (pid,)):
+        versions[link["number"], link["revision"]]["issues"].append(link["issue_number"])
+    return {"goals": [dict(g) for g in goals], "groups": groups}
+
+
+def requirement_issues(db, pid):
+    return db.execute("SELECT id, number, title FROM issues WHERE project_id=? ORDER BY number", (pid,)).fetchall()
+
+
+def save_requirement(db, pid, action, values, day, issue_ids):
+    params = dict(values, pid=pid, day=day)
+    db.execute("UPDATE projects SET version=version+1 WHERE id=?", (pid,))
+    if action == "goal":
+        db.execute("""INSERT INTO smart_goals(project_id,version,specific,measurable,achievable,relevant,due)
+                      VALUES (:pid,:version,:specific,:measurable,:achievable,:relevant,:due)""", params)
+        db.execute("UPDATE projects SET goal=:specific WHERE id=:pid", params)
+    elif action == "approve":
+        db.execute("""UPDATE requirement_versions SET approved_on=:day
+                      WHERE project_id=:pid AND number=:number AND revision=:revision""", params)
+    else:
+        if action == "add":
+            db.execute("INSERT INTO requirements(project_id,number) VALUES (:pid,:number)", params)
+        db.execute("""INSERT INTO requirement_versions(project_id,number,revision,kind,statement,criteria,created_on)
+                      VALUES (:pid,:number,:revision,:kind,:statement,:criteria,:day)""", params)
+        db.executemany("""INSERT INTO requirement_issue_links(project_id,number,revision,issue_id)
+                          VALUES (:pid,:number,:revision,:issue_id)""",
+                       (dict(params, issue_id=i) for i in issue_ids))
+    audit(db, pid, "requirement." + action, values)

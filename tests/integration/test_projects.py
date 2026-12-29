@@ -1096,3 +1096,55 @@ async def test_phase_draft_and_neighbor_deadlines(web):
     assert await send("approve", 8, position=2) == 303
     assert await send("approve", 9, position=1) == 422
     assert await send("reject", 9, position=1) == 303
+
+
+async def test_requirement_revisions_and_traceability(web):
+    browser, token, settings = web
+    url = "/projects/1/requirements"
+    for pid, key in enumerate(("PM", "WEB"), 1):
+        await browser.post("/projects", data={**token, **PROJECT, "key": key})
+        await browser.post(f"/projects/{pid}/issues", data={**token, **ISSUE})
+    draft = {**token, "expected_version": "1", "kind": "ФТ", "statement": "Как PM <хочу> отчёт",
+             "criteria": "Выгрузка CSV", "links": "PM-1"}
+    hx = {"HX-Request": "true"}
+    for invalid in ({"criteria": " "}, {"links": "WEB-1"}, {"links": "PM-2"}, {"kind": "?"}):
+        response = await browser.post(url + "/add", data=draft | invalid, headers=hx)
+        assert response.status_code == 422 and 'role="alert"' in response.text
+    assert (await browser.post(url + "/add", data=draft)).status_code == 303
+    target = {**token, "expected_version": "2", "number": "1"}
+    assert (await browser.post(url + "/approve", data=target | {"number": "1.0"})).status_code == 422
+    assert (await browser.post(url + "/approve", data={"number": "1"})).status_code == 403
+    approved = await browser.post(url + "/approve", data=target, headers=hx)
+    assert approved.status_code == 200 and "Утверждено" in approved.text and "<body" not in approved.text
+    assert (await browser.post(url + "/approve", data=target)).status_code == 409
+    target["expected_version"] = "3"
+    assert (await browser.post(url + "/approve", data=target)).status_code == 422
+    assert "REQ-1" in (await browser.get("/projects/1/issues/1")).text
+    revised = {**draft, **target, "kind": "НФТ", "criteria": "До 2 секунд", "links": ""}
+    assert (await browser.post(url + "/revise", data=revised)).status_code == 303
+    async with client(settings) as restarted:
+        page = (await restarted.get(url)).text
+        assert all(t in page for t in ("Черновик", "Утверждено", "Выгрузка CSV", "До 2 секунд",
+                                        "&lt;хочу&gt;", 'href="/projects/1/issues/1"'))
+        assert "REQ-1" not in (await restarted.get("/projects/1/issues/1")).text
+        assert "Выгрузка CSV" not in (await restarted.get("/projects/2/requirements")).text
+
+
+async def test_smart_goal_atomicity(web):
+    browser, token, settings = web
+    await browser.post("/projects", data={**token, **PROJECT})
+    url = "/projects/1/requirements/goal"
+    goal = {**token, "expected_version": "1", "specific": "Ускорить отчёты", "measurable": "2 секунды",
+            "achievable": "Есть резерв", "relevant": "Сократить ожидание", "due": "2099-12-01"}
+    for bad in ({"due": "2000-01-01"}, {"measurable": " "}):
+        assert (await browser.post(url, data=goal | bad)).status_code == 422
+    with connect(settings.database_path) as db:
+        db.execute("""CREATE TRIGGER fail BEFORE INSERT ON domain_events
+                      BEGIN SELECT RAISE(ABORT, 'audit failed'); END""")
+        with pytest.raises(sqlite3.IntegrityError, match="audit failed"):
+            await browser.post(url, data=goal)
+        assert db.execute("SELECT COUNT(*) FROM smart_goals").fetchone()[0] == 0
+        db.execute("DROP TRIGGER fail")
+    assert (await browser.post(url, data=goal)).status_code == 303
+    assert (await browser.post(url, data=goal)).status_code == 409
+    assert "Ускорить отчёты" in (await browser.get("/projects/1")).text

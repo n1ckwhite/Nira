@@ -8,6 +8,7 @@ from app.db.uow import unit_of_work
 
 from . import repository as repo
 from .schemas import (
+    RequirementDraft, RequirementRevision, RequirementTarget, SmartGoal,
     BacklogEdit, BoardMove, IssueComment, IssueCreate, IssueDetails, IssueMove, PokerCard,
     PhaseChange, PhaseDraft, PhaseGate, PhaseTarget, ProjectCreate, ScrumRules, SprintMember, SprintPlan, Versioned, WipLimit,
 )
@@ -129,6 +130,7 @@ class ProjectService:
                 issue["moves"] = available_moves(issue, repo.transitions(db, issue["state_id"]))
                 issue["predecessors"] = repo.predecessors(db, issue)
                 issue["related"] = repo.related_issues(db, issue)
+                issue["requirements"] = repo.linked_requirements(db, issue)
                 issue["comments"] = repo.comments(db, issue, day)
                 issue["history"] = repo.issue_history(db, issue["id"], day)
             result = {"project": projects[0], "issues": issues, "virtual_date": day}
@@ -589,3 +591,62 @@ class PhaseService:
                     or (pos < len(phases) and due > phases[pos]["due"])):
                 raise InvalidMove
             values["previous_due"] = phase["due"]
+
+
+@dataclass(frozen=True)
+class RequirementService:
+    path: Path
+
+    @staticmethod
+    def _plan(db, pid):
+        db.row_factory = Row
+        projects = repo.projects(db, pid)
+        if not projects:
+            raise NotFound
+        return repo.requirement_plan(db, pid) | {
+            "project": projects[0], "virtual_date": repo.virtual_date(db),
+            "available": repo.requirement_issues(db, pid),
+        }
+
+    def planning(self, pid):
+        if not self.path.is_file():
+            raise NotFound
+        with connect(self.path) as db:
+            db.execute("BEGIN")
+            return self._plan(db, pid)
+
+    def apply(self, pid, action, data):
+        schema = {"goal": SmartGoal, "add": RequirementDraft, "revise": RequirementRevision,
+                  "approve": RequirementTarget}.get(action)
+        if not schema or not self.path.is_file():
+            raise NotFound
+        command = schema.model_validate(data)
+        with unit_of_work(self.path) as db:
+            plan = self._plan(db, pid)
+            project, groups = plan["project"], plan["groups"]
+            if command.expected_version != project["version"]:
+                raise StaleVersion
+            values = command.model_dump(mode="json", exclude={"expected_version"})
+            day = plan["virtual_date"]
+            issue_ids = []
+            if action == "goal":
+                if values["due"] < day:
+                    raise InvalidMove
+                values.update(version=len(plan["goals"]) + 1, previous_goal=project["goal"])
+            elif action == "add":
+                values.update(number=max(groups, default=0) + 1, revision=1)
+            else:
+                if command.number not in groups:
+                    raise NotFound
+                current = groups[command.number][0]
+                if action == "approve" and current["approved_on"]:
+                    raise InvalidMove
+                values["revision"] = current["revision"] + (1 if action == "revise" else 0)
+            if action in ("add", "revise") and command.links:
+                lookup = {f"{project['key']}-{i['number']}": i["id"] for i in plan["available"]}
+                keys = [key.strip().upper() for key in command.links.split(",")]
+                if len(set(keys)) != len(keys) or any(k not in lookup for k in keys):
+                    raise InvalidMove
+                issue_ids = [lookup[k] for k in keys]
+                values["links"] = ", ".join(keys)
+            repo.save_requirement(db, pid, action, values, day, issue_ids)

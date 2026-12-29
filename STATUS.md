@@ -1,5 +1,10 @@
 # Development status — architecture kit v1.4
 
+## F3 in progress (2026-12-29, NIRA-020)
+
+- Migration 013 adds SMART goal history and requirement revisions with acceptance criteria, approval and issue links. The project overview shows the specific goal.
+- make check exited 0 (60 tests + repeated smoke). Temporary 012 upgrade and restore passed. Headless Chrome verified requirements on desktop and mobile in both themes. Astra and Python 3.10 remain unverified.
+
 ## F3 in progress (2026-12-29, NIRA-019)
 
 - Migration 012 adds sequential Waterfall/Hybrid phases, milestone deadlines, baseline approval, gate evidence and schedule change decisions.

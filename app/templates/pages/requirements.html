@@ -1,0 +1,75 @@
+{% extends "layouts/base.html" %}
+{% set base = '/projects/' ~ project.id ~ '/requirements/' %}
+{% block title %}Требования и SMART{% endblock %}
+{% macro command(action, label, number=none) %}
+<form method="post" action="{{ base ~ action }}" hx-post="{{ base ~ action }}" hx-disabled-elt="find button">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="expected_version" value="{{ project.version }}">
+  {% if number %}<input type="hidden" name="number" value="{{ number }}">{% endif %}
+  {% if caller is defined %}{{ caller() }}{% endif %}
+  <button>{{ label }}</button>
+</form>
+{% endmacro %}
+{% macro editor(item={}) %}
+  {% set v = values if 'specific' not in values and values and values.get('number', 0)|int == item.get('number', 0) else item %}
+  {% call command('revise' if item else 'add', 'Создать новую версию' if item else 'Добавить требование', item.number) %}
+    <label>Тип требования
+      <select name="kind">{% for k in kinds %}<option{% if k == v.kind %} selected{% endif %}>{{ k }}</option>{% endfor %}</select>
+    </label>
+    <label>Формулировка<textarea name="statement" required maxlength="2000">{{ v.statement }}</textarea></label>
+    <label>Критерии приёмки<textarea name="criteria" required maxlength="2000">{{ v.criteria }}</textarea></label>
+    <label>Ключи задач через запятую (необязательно)
+      <input name="links" maxlength="1000" value="{% if 'links' in v %}{{ v.links }}{% else %}{% for n in v.issues %}{{ project.key }}-{{ n }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}">
+    </label>
+  {% endcall %}
+{% endmacro %}
+{% macro snapshot(r) %}
+  <p>{{ r.kind }} · v{{ r.revision }} · {{ r.created_on }} · {{ 'Утверждено ' ~ r.approved_on if r.approved_on else 'Черновик' }}</p>
+  <p class="description">{{ r.statement }}</p>
+  <p class="description"><strong>Критерии приёмки</strong><br>{{ r.criteria }}</p>
+  <p>{% for n in r.issues %}<a href="/projects/{{ project.id }}/issues/{{ n }}">{{ project.key }}-{{ n }}</a> {% else %}Нет связанных задач{% endfor %}</p>
+{% endmacro %}
+{% block content %}
+<h1>Требования и SMART · {{ project.key }}</h1>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<div class="columns">
+  <div>
+    {% for number, revisions in groups.items() %}
+    {% set current = revisions[0] %}
+    <section class="sprint" id="req-{{ number }}">
+      <h2>REQ-{{ number }}</h2>
+      {{ snapshot(current) }}
+      {% if not current.approved_on %}{{ command('approve', 'Утвердить версию', number) }}{% endif %}
+      <details{% if values.get('number', 0)|int == number %} open{% endif %}><summary>Изменить в новом черновике</summary>{{ editor(current) }}</details>
+      {% if revisions|length > 1 %}
+      <details><summary>Предыдущие версии</summary>{% for r in revisions[1:] %}{{ snapshot(r) }}{% endfor %}</details>
+      {% endif %}
+    </section>
+    {% else %}<p>Требований пока нет. Добавьте первое и укажите, как проверить результат.</p>{% endfor %}
+    <section>
+      <h2>Новое требование</h2>
+      {% if available %}<details><summary>Ключи задач проекта</summary>
+      {% for i in available %}<p>{{ project.key }}-{{ i.number }} · {{ i.title }}</p>{% endfor %}</details>{% endif %}
+      {{ editor() }}
+    </section>
+  </div>
+  <section>
+    <h2>Цель SMART</h2>
+    {% set goal = values if 'specific' in values else goals[0] if goals else {'specific': project.goal} %}
+    {% set fields = [('specific','S · Конкретный результат'), ('measurable','M · Как измерим успех'),
+                     ('achievable','A · Почему цель достижима'), ('relevant','R · Зачем это проекту')] %}
+    {% call command('goal', 'Сохранить цель') %}
+      {% for key, label in fields %}
+      <label>{{ label }}<textarea name="{{ key }}" maxlength="{{ 2000 if key == 'specific' else 500 }}" required>{{ goal[key] }}</textarea></label>
+      {% endfor %}
+      <label>T · Срок<input type="date" name="due" min="{{ virtual_date }}" value="{{ goal.due }}" required></label>
+    {% endcall %}
+    {% if goals|length > 1 %}
+    <details><summary>История цели</summary>
+      {% for old in goals[1:] %}<p>v{{ old.version }} · до {{ old.due }}</p>
+      {% for key, label in fields %}<p class="description">{{ label }} · {{ old[key] }}</p>{% endfor %}{% endfor %}
+    </details>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

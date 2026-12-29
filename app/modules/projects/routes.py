@@ -12,11 +12,11 @@ from app.core.forms import FormData, is_partial
 
 from .schemas import (
     BacklogEdit, BoardMove, CARDS, IssueComment, IssueCreate, IssueDetails, IssueMove,
-    IssueType, Methodology, PokerCard, Priority, ProjectCreate, ScrumRules, ServiceClass, SprintMember,
+    IssueType, Methodology, PokerCard, Priority, ProjectCreate, RequirementKind, ScrumRules, ServiceClass, SprintMember,
     SprintPlan, Versioned, WipLimit,
 )
 from .service import (
-    CommentConflict, DuplicateKey, InvalidMove, IssueService, MissingConfirmation, NotFound, PhaseService, ProjectService, PullConflict,
+    CommentConflict, DuplicateKey, InvalidMove, IssueService, MissingConfirmation, NotFound, PhaseService, ProjectService, PullConflict, RequirementService,
     ScrumService, SprintService, StaleVersion, WipFull,
 )
 
@@ -444,3 +444,34 @@ def phase_command(request: Request, project_id: str, action: str, data: FormData
     if is_partial(request):
         return phase_page(request, pid)
     return RedirectResponse(f"/projects/{pid}/phases", status_code=303)
+
+
+def requirements_page(request, pid, status=200, error=None, values=None):
+    context = RequirementService(request.app.state.settings.database_path).planning(pid)
+    context.update(partial=is_partial(request), page="requirements", csrf=request.app.state.csrf,
+                   error=error, values=values or {}, errors={}, kinds=get_args(RequirementKind))
+    return templates.TemplateResponse(request=request, name="pages/requirements.html", context=context,
+                                      status_code=status, headers={"Cache-Control": "no-store", "Vary": "HX-Request"})
+
+
+@router.get("/projects/{project_id}/requirements", response_class=HTMLResponse)
+def requirements(request: Request, project_id: str):
+    return requirements_page(request, identifier(project_id))
+
+
+@router.post("/projects/{project_id}/requirements/{action}")
+def requirement_command(request: Request, project_id: str, action: str, data: FormData):
+    pid = identifier(project_id)
+    try:
+        RequirementService(request.app.state.settings.database_path).apply(pid, action, data)
+    except StaleVersion:
+        return requirements_page(request, pid, 409, "План изменился. Проверьте текущую версию.")
+    except ValidationError:
+        return requirements_page(request, pid, 422, "Проверьте обязательные поля, длину текста и дату.", data)
+    except InvalidMove:
+        error = {"goal": "Срок не может быть раньше виртуальной даты.",
+                 "approve": "Версия уже утверждена."}.get(action, "Укажите ключи задач проекта без повторов.")
+        return requirements_page(request, pid, 422, error, data)
+    if is_partial(request):
+        return requirements_page(request, pid)
+    return RedirectResponse(f"/projects/{pid}/requirements", status_code=303)

@@ -30,6 +30,7 @@
         <a href="/projects/{{ project.id }}"{% if page == 'project' %} aria-current="page"{% endif %}>Обзор проекта</a>
         <a href="/projects/{{ project.id }}/backlog{% if shared_query %}?{{ shared_query }}{% endif %}"{% if page == 'backlog' %} aria-current="page"{% endif %}>Бэклог</a>
         <a href="/projects/{{ project.id }}/board{% if shared_query %}?{{ shared_query }}{% endif %}"{% if page == 'board' %} aria-current="page"{% endif %}>Доска</a>
+        <a href="/projects/{{ project.id }}/requirements"{% if page == 'requirements' %} aria-current="page"{% endif %}>Требования и SMART</a>
         {% if project.methodology in ('Scrum', 'Scrumban') %}
         <a href="/projects/{{ project.id }}/sprints"{% if page == 'sprints' %} aria-current="page"{% endif %}>Спринты</a>
         {% endif %}
@@ -49,7 +50,7 @@
         <nav aria-label="Путь" class="crumbs">
           {% if project %}
           <a href="/projects">Проекты</a> /
-          {% if page in ('issue', 'backlog', 'board', 'sprints', 'phases') %}
+          {% if page in ('issue', 'backlog', 'board', 'sprints', 'phases', 'requirements') %}
           <a href="/projects/{{ project.id }}">{{ project.name }}</a> /
           {% endif %}
           {% endif %}

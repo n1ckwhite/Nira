@@ -5,6 +5,9 @@
   {% if project.methodology in ('Scrum','Scrumban') and issue.type != 'Epic' %}
   <p><a href="/projects/{{ project.id }}/issues/{{ issue.number }}/poker">Planning Poker</a></p>
   {% endif %}
+  {% for req in issue.requirements %}
+  <a hx-boost="false" href="/projects/{{ project.id }}/requirements#req-{{ req.number }}">REQ-{{ req.number }} · v{{ req.revision }}</a>
+  {% endfor %}
   <p class="description">{{ issue.description or 'Описание не добавлено.' }}</p>
 </section>
 {% if issue.reason %}<p class="description"><strong>Заблокировано</strong> · {{ issue.reason }}</p>{% endif %}

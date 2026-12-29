@@ -9,6 +9,10 @@ class Settings:
     openrouter_api_key: str = field(default="", repr=False)
 
     @property
+    def database_path(self) -> Path:
+        return self.data_dir / "nira.sqlite3"
+
+    @property
     def provider(self) -> str:
         return "openrouter" if self.openrouter_api_key else "fake"
 

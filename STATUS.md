@@ -1,10 +1,16 @@
 # Development status — architecture kit v1.4
 
+## F1 persistence (2026-12-29, task/NIRA-003)
+
+- SQLite 3.53.3, explicit per-operation connections, transactional writes, migration 001 and default workflow template. Project and issue creation are pending.
+- pytest -q exited 0 (9 passed, same FastAPI warning). Two CLI runs on a temporary database exited 0, version 1 once, integrity and FK checks clean.
+- Synthetic upgrade, pre-upgrade SQLite backup and restore to a separate file verified. No user DB accessed. Standalone backup tooling remains pending.
+
 ## F1 bootstrap (2026-12-29, task/NIRA-002)
 
 - FastAPI factory, environment settings, local Uvicorn startup and GET /health implemented. See README.md for commands. Provider selection only, no LLM calls.
 - Fresh Python 3.12.13 venv on macOS arm64. Installation from requirements.txt, pip check, import and pytest -q exited 0. Two tests passed with one FastAPI deprecation warning about opentelemetry._logs. Local HTTP check without key returned 200 and `{"status":"ok"}`. Server stopped.
-- Pins verified locally. pip resolution targeted Python 3.10, execution there and on Astra remains unverified. F1 in progress. No database, migrations or backup yet.
+- Pins verified locally. pip resolution targeted Python 3.10, execution there and on Astra remains unverified. F1 in progress. Database work followed in NIRA-003.
 
 ## F0 inspection (2026-12-29, task/NIRA-001)
 

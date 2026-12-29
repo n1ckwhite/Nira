@@ -1,0 +1,23 @@
+{% set comments_url = '/projects/' ~ project.id ~ '/issues/' ~ issue.number ~ '/comments' %}
+<section id="comments" aria-labelledby="comments-heading">
+  <h2 id="comments-heading">Комментарии · {{ issue.comments|length }}</h2>
+  {% for comment in issue.comments %}
+  <article>
+    <strong>{{ 'Руководитель проекта' if comment.actor == 'user' else comment.actor }}</strong>
+    <time datetime="{{ comment.virtual_date }}">{{ comment.virtual_date }}</time>
+    <p class="description">{{ comment.message }}</p>
+  </article>
+  {% else %}
+  <p>Пока нет комментариев.</p>
+  {% endfor %}
+  <form method="post" action="{{ comments_url }}" hx-post="{{ comments_url }}"
+        hx-target="#comments" hx-swap="outerHTML" hx-disabled-elt="find button">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="command_id" value="{{ comment_id() }}">
+    <label>Новый комментарий
+      <textarea id="comment-message" name="message" rows="3" maxlength="4000" required>{{ values.message if errors.comment else '' }}</textarea>
+      {% if errors.comment %}<span role="alert">{{ errors.comment }}</span>{% endif %}
+    </label>
+    <button type="submit">Добавить комментарий</button>
+  </form>
+</section>

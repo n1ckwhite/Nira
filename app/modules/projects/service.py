@@ -7,7 +7,11 @@ from app.db.connection import connect
 from app.db.uow import unit_of_work
 
 from . import repository as repo
-from .schemas import BacklogEdit, BoardMove, IssueCreate, IssueDetails, IssueMove, ProjectCreate, WipLimit
+from .schemas import BacklogEdit, BoardMove, IssueComment, IssueCreate, IssueDetails, IssueMove, ProjectCreate, WipLimit
+
+
+class CommentConflict(Exception):
+    pass
 
 
 class InvalidMove(Exception):
@@ -99,6 +103,7 @@ class ProjectService:
                 issue["moves"] = available_moves(issue, repo.transitions(db, issue["state_id"]))
                 issue["predecessors"] = repo.predecessors(db, issue)
                 issue["related"] = repo.related_issues(db, issue)
+                issue["comments"] = repo.comments(db, issue, day)
                 issue["history"] = repo.issue_history(db, issue["id"], day)
             result = {"project": projects[0], "issues": issues, "virtual_date": day}
             if board:
@@ -192,6 +197,23 @@ class IssueService:
                 payload["changes"] = {"rank": [issue["rank"], rank]}
             event = repo.audit(db, project_id, event_type, payload, issue["id"])
             return Moved(issue["id"], version, event)
+
+    def comment(self, project_id: int, number: int, data: IssueComment) -> int:
+        with unit_of_work(self.path) as db:
+            db.row_factory = Row
+            rows = repo.issues(db, project_id, number)
+            if not rows:
+                raise NotFound
+            issue_id = rows[0]["id"]
+            prior = repo.prior_comment(db, data.command_id)
+            if prior:
+                if prior["issue_id"] != issue_id or prior["message"] != data.message:
+                    raise CommentConflict
+                return prior["event_id"]
+            event = repo.audit(db, project_id, "issue.commented",
+                               {"command_id": data.command_id}, issue_id)
+            repo.insert_comment(db, event, data.command_id, data.message)
+            return event
 
     def edit_details(self, project_id: int, number: int, data: IssueDetails) -> None:
         with unit_of_work(self.path) as db:

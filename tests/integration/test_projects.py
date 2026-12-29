@@ -633,3 +633,59 @@ async def test_detail_upgrade_and_failed_audit(tmp_path):
         with connect(path) as db:
             assert db.execute("SELECT * FROM issue_dependencies").fetchall() == []
             assert db.execute("SELECT title, version FROM issues WHERE id=1").fetchone() == (ISSUE["title"], 1)
+
+
+async def test_comments_history_and_retries(web, workflow):
+    browser, token, settings = web
+    submit, url, _ = workflow
+    await submit("block", 1, reason="Ждём ответ")
+    page = await browser.get(url)
+    command = re.search('name="command_id" value="([^"]+)"', page.text)[1]
+    first = {**token, "command_id": command, "message": "</textarea><script>1</script>\nГотово"}
+    endpoint = url + "/comments"
+    with connect(settings.database_path) as db:
+        before = db.execute("SELECT * FROM issues").fetchall()
+        blocker = db.execute("SELECT * FROM issue_blockers").fetchall()
+    result = await browser.post(endpoint, data=first)
+    assert result.status_code == 303 and result.headers["location"] == url + "#comments"
+    retry = await browser.post(endpoint, data=first, headers=HX)
+    assert retry.status_code == 200 and "<main" not in retry.text
+    assert retry.text.count("&lt;script&gt;1") == 1 and "<script>" not in retry.text
+    assert (await browser.post(endpoint, data={**first, "message": "Другое"}, headers=HX)).status_code == 409
+    second = re.search('name="command_id" value="([^"]+)"', retry.text)[1]
+    with connect(settings.database_path) as db:
+        db.execute("UPDATE workspaces SET virtual_date='2099-01-02'")
+        db.commit()
+    response = await browser.post(endpoint, headers=HX, data={
+        **token, "command_id": second, "message": "Второй"})
+    assert response.status_code == 200 and "2099-01-02" in response.text
+    assert "Руководитель проекта" in response.text
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT * FROM issues").fetchall() == before
+        assert db.execute("SELECT * FROM issue_blockers").fetchall() == blocker
+        assert db.execute("SELECT count(*) FROM issue_change_history").fetchone() == (2,)
+        assert db.execute("SELECT actor FROM domain_events WHERE event_type='issue.commented'").fetchall() == [
+            ("user",), ("user",)]
+    await browser.post("/projects/1/issues", data={**token, **ISSUE})
+    async with client(settings) as restarted:
+        history = (await restarted.get(url)).text
+        assert history.index("Готово") < history.index("Второй")
+        assert "Второй" not in (await restarted.get("/projects/1/issues/2")).text
+
+
+async def test_comment_rejection_and_rollback(web, workflow):
+    browser, token, settings = web
+    _, url, _ = workflow
+    data = {**token, "message": "Проверка", "command_id": "a" * 32}
+    for patch in ({"message": "  "}, {"message": "x" * 4001}, {"actor": "system"},
+                  {"virtual_date": "2021-01-01"}, {"command_id": "invalid"}):
+        response = await browser.post(url + "/comments", headers=HX, data={**data, **patch})
+        assert response.status_code == 422 and 'role="alert"' in response.text
+    assert (await browser.post("/projects/2/issues/1/comments", data=data)).status_code == 404
+    assert (await browser.post(url + "/comments", data={**data, "csrf": ""})).status_code == 403
+    with connect(settings.database_path) as db:
+        db.execute("""CREATE TRIGGER reject_comment BEFORE INSERT ON issue_comments
+                      BEGIN SELECT RAISE(ABORT, 'comment failed'); END""")
+        with pytest.raises(sqlite3.IntegrityError, match="comment failed"):
+            await browser.post(url + "/comments", data=data)
+        assert not db.execute("SELECT * FROM domain_events WHERE event_type='issue.commented'").fetchall()

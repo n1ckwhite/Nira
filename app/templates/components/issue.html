@@ -8,6 +8,7 @@
 {% set action = '/projects/' ~ project.id ~ '/issues/' ~ issue.number ~ '/move' ~ suffix|default('') %}
 {% include "components/moves.html" %}
 {% include "components/details.html" %}
+{% include "components/comments.html" %}
 <section>
   <h2>История изменений</h2>
   {% for change in issue.history %}

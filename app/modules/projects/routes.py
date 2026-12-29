@@ -1,4 +1,5 @@
 from pathlib import Path
+from secrets import token_hex
 from typing import get_args
 from urllib.parse import urlencode
 
@@ -9,12 +10,12 @@ from pydantic import ValidationError
 
 from app.core.forms import FormData, is_partial
 
-from .schemas import BacklogEdit, BoardMove, IssueCreate, IssueDetails, IssueMove, IssueType, Methodology, Priority, ProjectCreate, WipLimit
-from .service import DuplicateKey, InvalidMove, IssueService, NotFound, ProjectService, StaleVersion, WipFull
+from .schemas import BacklogEdit, BoardMove, IssueComment, IssueCreate, IssueDetails, IssueMove, IssueType, Methodology, Priority, ProjectCreate, WipLimit
+from .service import CommentConflict, DuplicateKey, InvalidMove, IssueService, NotFound, ProjectService, StaleVersion, WipFull
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).resolve().parents[2] / "templates")
-templates.env.globals.update(methodologies=get_args(Methodology), types=get_args(IssueType),
+templates.env.globals.update(comment_id=lambda: token_hex(16), methodologies=get_args(Methodology), types=get_args(IssueType),
                              priorities=get_args(Priority))
 MESSAGES = {
     "key": "Начните с латинской буквы. Допустимы 1–16 латинских букв и цифр.",
@@ -264,3 +265,28 @@ def edit_details(request: Request, project_id: str, number: str, data: FormData)
     else:
         return created(request, pid, num)
     return render(request, pid, num, data=data, errors={"details": message}, status=422)
+
+
+@router.post("/projects/{project_id}/issues/{number}/comments")
+def comment(request: Request, project_id: str, number: str, data: FormData):
+    pid, num = identifier(project_id), identifier(number)
+    path = request.app.state.settings.database_path
+    errors = {}
+    status = 200
+    try:
+        IssueService(path).comment(pid, num, IssueComment.model_validate(data))
+    except ValidationError:
+        errors["comment"] = "Введите комментарий от 1 до 4000 символов и проверьте данные формы."
+        status = 422
+    except CommentConflict:
+        errors["comment"] = "Этот запрос уже выполнен. Проверьте историю перед повторной отправкой."
+        status = 409
+    if not is_partial(request):
+        if errors:
+            return render(request, pid, num, data=data, errors=errors, status=status)
+        return RedirectResponse(f"/projects/{pid}/issues/{num}#comments", status_code=303)
+    context = ProjectService(path).detail(pid, num)
+    context.update(issue=context["issues"][0], csrf=request.app.state.csrf, errors=errors, values=data)
+    return templates.TemplateResponse(request=request, name="components/comments.html", context=context,
+                                      status_code=status, headers={"Cache-Control": "no-store",
+                                                                   "Vary": "HX-Request"})

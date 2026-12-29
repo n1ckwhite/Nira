@@ -153,3 +153,8 @@ class IssueDetails(Versioned):
         if len(numbers) > 1000:
             raise ValueError("Too many predecessors")
         return numbers
+
+
+class IssueComment(Command):
+    command_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    message: str = Field(min_length=1, max_length=4000)

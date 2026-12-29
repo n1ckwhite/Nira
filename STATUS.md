@@ -1,5 +1,10 @@
 # Development status — architecture kit v1.4
 
+## F2 in progress (2026-12-29, NIRA-014)
+
+- Migration 007 stores issue comments linked to audit events. Posting preserves issue facts and version. HTMX replaces only the comments section.
+- make check exited 0 with 43 tests and repeated restart smoke. Headless Chrome verified light desktop board drawer and dark mobile issue page, validation, escaping, draft preservation and reload.
+
 ## F2 in progress (2026-12-29, NIRA-013)
 
 - Migration 006 adds issue details and project dependencies. Board and backlog share the issue editor and blocker controls.

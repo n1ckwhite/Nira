@@ -1,5 +1,5 @@
 import json
-from sqlite3 import Connection
+from sqlite3 import Connection, Row
 
 from .schemas import IssueCreate, ProjectCreate
 
@@ -210,3 +210,24 @@ def replace_dependencies(db: Connection, issue: dict, ids: set[int]) -> None:
     db.execute("DELETE FROM issue_dependencies WHERE project_id=? AND successor_id=?", key)
     db.executemany("INSERT INTO issue_dependencies(project_id, successor_id, predecessor_id) VALUES (?,?,?)",
                    [(*key, predecessor) for predecessor in ids])
+
+
+def comments(db: Connection, issue: dict, as_of_day: str) -> list[dict]:
+    return [dict(row) for row in db.execute("""
+        SELECT e.actor, e.virtual_date, c.message
+        FROM domain_events e JOIN issue_comments c ON c.event_id=e.id
+        WHERE e.workspace_id=? AND e.project_id=? AND e.issue_id=?
+          AND e.event_type='issue.commented' AND e.virtual_date<=?
+        ORDER BY e.id
+    """, (WORKSPACE, issue["project_id"], issue["id"], as_of_day))]
+
+
+def prior_comment(db: Connection, command_id: str) -> Row | None:
+    return db.execute("""SELECT e.issue_id, c.event_id, c.message
+                         FROM issue_comments c JOIN domain_events e ON e.id=c.event_id
+                         WHERE c.command_id=?""", (command_id,)).fetchone()
+
+
+def insert_comment(db: Connection, event_id: int, command_id: str, message: str) -> None:
+    db.execute("INSERT INTO issue_comments(event_id, command_id, message) VALUES (?,?,?)",
+               (event_id, command_id, message))

@@ -1,14 +1,22 @@
 # Development status — architecture kit v1.4
 
-## Verified state (2026-12-29)
-Architecture documentation prepared; inspected base main eff48738a41c3e4f92de803669709b4c9f2e86ec contained only 48 documentation/config files. Product implementation has not started. No Python application, migrations, tests, Makefile or dev scripts exist in that base. No target Astra/Python/SQLite compatibility or runtime tests have been performed. This file is a verified phase summary, not task status (BACKLOG.md owns that) or session detail (HANDOFF.md owns latest checkpoint).
+## F0 inspection (2026-12-29, task/NIRA-001)
 
-- Current stage: F0, not started.
-- Next: NIRA-001, see BACKLOG.md and docs/tasks/NIRA-001.md.
-- Environment: user's Astra version unknown; inspect actual target separately from coding-agent sandbox.
-- Gates: all implementation stages unverified.
-- Decisions: ADR-0001 baseline, ADR-0002 session continuity, ADR-0003 bounded navigation/context.
-- Known constraints: agent shell, Git permissions in ASTRA 3 and automatic skill discovery must be verified; manual skill reading allowed. Optional rg availability, practical navigation speed and context savings are unverified. v1.4 uses short agent commands and retains minimal context; token/cost savings require measurement.
+- Started from clean `main...origin/main` at `26245a1` (`git status --short --branch`). `git ls-files` showed 48 documentation/config files. Application, tests, migration and backup scripts, dependency pins and Makefile are absent.
+- F0 inspection complete. ADR-0001 has no observed conflict with local checks. ROADMAP also lists layout under F0. The task card excludes application code and docs/DEV_COMMANDS.md assigns bootstrap to NIRA-002. Layout remains pending. Implementation gates are unverified.
 
-## Update after each session
-Date / branch / phase; verified implemented scope and evidence; target vs sandbox environment; migration/backup status; actual test commands and exit codes or not-run reason; phase gate status; ADR and unresolved blockers; pointer to current HANDOFF and BACKLOG. Avoid duplicating entire task lists/transcripts. Never claim product ready from documentation alone.
+### Local agent checks (exit 0)
+
+| Command | Observation |
+|---|---|
+| `sw_vers`, `uname -sm` | macOS 26.5.1 (25F80), Darwin arm64. No readable /etc/os-release |
+| `python3 --version` | Python 3.12.13 |
+| `python3 -c "import sqlite3; print(sqlite3.sqlite_version)"` | SQLite 3.53.3 linked to Python |
+| `python3 -m venv --help` | CLI available. Environment creation and package installation untested |
+| `git --version`, `make --version`, `rg --version` | Apple Git 2.50.1, GNU Make 3.81, ripgrep 16.0.0 |
+
+Local zsh and Git branch creation worked. Session permissions allow filesystem writes and network access. No external connectivity or remote write test performed. Codex automatically listed all 17 tracked project skills. ASTRA 3 skill discovery and permissions remain unknown.
+
+### Target and next step
+
+No Astra Linux host available. Repeat version and venv checks there before claiming compatibility. Python >=3.10 is provisional. Avoid version-specific SQLite features until verified. For NIRA-002 verify and pin FastAPI, Uvicorn, Jinja2 and required dependencies, bind to 127.0.0.1 and support keyless operation with the fake provider. No installations or runtime tests in F0. See BACKLOG.md and HANDOFF.md.

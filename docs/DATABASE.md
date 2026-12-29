@@ -1,0 +1,45 @@
+# SQLite — схема и инварианты
+
+## Общие соглашения
+INTEGER PK; human issue key UNIQUE(project_id, number). FK enabled on every connection. Money integer kopecks; durations integer minutes; SP separate nonnegative numeric (prefer integer values in initial scale). Virtual dates ISO YYYY-MM-DD, real timestamps UTC ISO-8601. Version integer for optimistic updates. All project-linked rows scoped via project/workspace; validate cross-project dependencies only when explicitly supported. Use restrictive FK for historical records; archive rather than delete. Cascades only for truly owned disposable rows. JSON text for extensible metadata, not core relations. `BEGIN IMMEDIATE` for day advance, short writes; WAL/busy_timeout after testing. No LLM/network inside transactions.
+
+## Entity map (logical, migrations staged)
+| Tables | Required fields/relationships |
+|---|---|
+| workspaces, companies | mode, current virtual date, day index, calendar, seed, state_version, company profile |
+| projects | workspace_id, key, methodology, state, goal, dates, version, archived flag |
+| workflows, workflow_states, workflow_transitions | project, stable state IDs, position, semantic category, allowed transitions |
+| employees, skills, employee_skills | workspace, role, name, seniority, productivity, morale/fatigue, persona, rate, employment state |
+| project_members, allocations, absences, calendar_days | project/employee, valid dates, allocation minutes, absence interval, workday minutes |
+| issues | project, number, parent_id, type, state_id, priority, assignee, title, description, rank, sprint_id, SP, planned/remaining minutes, due/start/done, version |
+| issue_dependencies, issue_blockers | predecessor/successor, type, lag; blocker reason, opened/resolved date |
+| issue_comments, issue_work_logs | author, message; employee, day, minutes, cost, issue |
+| issue_status_history, issue_change_history | issue, old/new, event_id, virtual_date, sequence |
+| sprints, sprint_scope_history, sprint_snapshots | goal, dates, baseline SP, lifecycle, scope event (add/remove/reestimate), completion state |
+| requirements, requirement_versions, requirement_issue_links | type, version, acceptance criteria, approval state, links |
+| wbs_nodes, wbs_issue_links, milestones, baselines | parent, work package, estimate, schedule, baseline version |
+| stakeholders, change_requests | role, influence, interest, approval, decision and rationale |
+| risks, risk_history | probability/impact 1..5, owner, response, trigger, mitigation, contingency, status |
+| budgets, expenses, cost_entries | approved amount, currency, baseline, source, amount, dates; unique source key |
+| quality_rules, defects, releases | DoR/DoD, gate, defect issue link, acceptance, release date |
+| documents, document_versions | kind, project, Markdown, author, approval, revision |
+| scenarios, scenario_instances | schema_version, template JSON, validated initial data, seed, instance |
+| simulation_day_runs, domain_events, simulation_daily_snapshots | workspace, from_day, to_day, command_id, state version; event type/payload/actor/sequence; snapshot day |
+| notifications, conversations, conversation_participants, messages | workspace/project, recipient, read, speaker, message order, visible date, delivery state |
+| meetings, meeting_participants, meeting_decisions, action_items | date, minutes, agenda, attendance, transcript conversation_id, owner, due, status |
+| llm_requests, llm_proposals | status, context hash, model, attempts, response/error, expected_state_version, approval state |
+| competency_profiles, assessments, assessment_evidence, decision_log | rubric version, skill, score/level, evidence references, rationale, actor, date |
+| internship_progress, interview_sessions, interview_questions, interview_answers | month, competency gates, phase, rubric, answer and feedback |
+| knowledge_articles, settings | slug/version, local content, non-secret preferences |
+
+## Invariants
+- Unique(workspace_id, from_day) and unique(workspace_id, command_id) on simulation_day_runs; duplicate command returns saved result; stale expected_day rejects.
+- One active sprint per Scrum team/project in v1; sprint start/end validated; no silent reassignment of closed sprint history. Reopen policy documented in METRICS.
+- No cycles in WBS/issue parent/dependency graph. No self-dependency. WBS is separate from issue tree. Avoid double-counting work packages and linked tasks.
+- No negative hours/cost/points. Capacity shared across projects. Work logs unique by deterministic operation/source as appropriate.
+- All mutating business operations add audit history in same transaction. Order events by monotonic sequence, not timestamps alone.
+- Snapshots include scope, status buckets and SP/estimates as of virtual day; retain definitions/workflow mapping version. No future leakage.
+- Index all frequently queried FKs; composite indexes for project/status/rank, issue/history sequence, workspace/day, recipient/read, employee/day. Avoid speculative indexes.
+
+## Migrations and backup
+Numbered immutable SQL files, schema_migrations(version, checksum, applied_at). Apply each in an explicit transaction; avoid sqlite3 executescript implicit commit surprises (runner must deliberately control transaction). Reject checksum mismatch and DB newer than app. Back up before migration via SQLite backup API (not copying active WAL database blindly). Test clean install and upgrade from prior fixture; restore to separate path, integrity_check and foreign_key_check. No destructive migration without approval and tested backup.

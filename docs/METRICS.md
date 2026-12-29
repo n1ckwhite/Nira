@@ -1,0 +1,27 @@
+# Метрики и планирование
+
+Все показатели имеют unit, period, scope, definition_version, source. Null/«недостаточно данных», а не ноль, если измерение неприменимо. История as-of дня учитывает изменения scope, SP, статусов, mapping workflow. Графики с пустым состоянием, не случайными значениями.
+
+| Показатель | Контракт v1 |
+|---|---|
+| Velocity | SP уникальных оценённых deliverable items, впервые принятых по DoD в спринте и оставшихся Done на момент закрытия; фиксировать credit при закрытии; reopened after close — отдельный rework, без повторного credit. Не суммировать parent и children одновременно. |
+| Burndown | на каждый день сумма SP незавершённых items в scope на тот день; baseline ideal отдельно, scope change видим; единица SP либо count, не смешивать. |
+| Burnup | completed SP и total scope SP as-of дня; reopens отражаются в актуальном completed; не переписывать прошлое. |
+| CFD | количество issues по semantic status на закрытие каждого дня, одинаковый scope/filter; cancelled отображается отдельно или явно исключается; sum buckets = scope count. |
+| Lead time | регистрация до принятия Done (proxy поставки, явно подписать; actual release отдельно), календарные дни; same-day = 0. |
+| Cycle time | первый In Progress до последнего принятия Done; includes waiting/blockers; completed cohort, reopens пересчитываются на выбранную as-of дату. |
+| Throughput | число уникальных принятых deliverables за период; отдельно rework; count, не SP. |
+| WIP | started but not accepted, включая review/QA/blocked; backlog/To Do excluded. |
+| Blocked time | объединение интервалов блокировок, без двойного подсчёта перекрытий. |
+| Aging WIP | дата отчёта минус first start для незавершённых работ. |
+| Utilization | logged minutes / available minutes, denominator >0; overtime отдельно. |
+| Risk score | probability (1..5) × impact (1..5), ordinal ranking, не денежное ожидание. |
+| Cost | work logs × rate с фиксированным правилом округления + expenses; integer kopecks, без двойного учёта. |
+| Budget variance | approved budget minus actual (remaining); planned-to-date minus actual (cost deviation), отдельные labels. |
+| EVM | PV baseline value planned by date, EV earned baseline value under explicit completion policy, AC actual; CV=EV−AC, SV=EV−PV, CPI=EV/AC, SPI=EV/PV, EAC=BAC/CPI при допущении продолжения эффективности; undefined zero denominator. No SP-to-money conversion. |
+
+## CPM
+Finish-to-Start lag ≥0 в v1; DAG, Kahn topological sort, ES=max(EF predecessors + lag), EF=ES+duration, terminal horizon=max(EF), backward LF=min(LS successors−lag) or horizon, LS=LF−duration, float=LS−ES. Critical nodes float=0, critical edges also tight; multiple paths possible. Durations nonnegative working-day units, milestones zero. Reject cycles and dangling refs. Resource-constrained schedule отдельный от CPM. WBS aggregates leaf packages only, explicit links prevent duplication. Gantt shows planned/actual/baseline dates and critical edges.
+
+## Test fixture
+A=2 days, B=3 after A, C=1 after A, D=2 after B,C. Horizon=7, critical A-B-D, C float=2. Sprint baseline 8 SP (3+5), after completion 3 remaining 5; add 2 SP => remaining 7 and scope 10; close with 3+5 Done => velocity 8. Reopening historical item must not mutate closed sprint credit. CFD bucket counts sum to total as-of. Test zero denominators and missing dates.

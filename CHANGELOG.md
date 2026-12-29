@@ -1,5 +1,10 @@
 # Changelog — architecture kit
 
+## v1.4 — 2026-12-29
+- Add nine short agent commands to AGENTS.md; default one command, one task/action, read-only review/status, test without code edits, explicit stop.
+- Reduce PROMPT.md to START; align startup/resume/checkpoint documentation.
+- Preserve minimal-context rules, all files, skills, tasks, dependencies and runtime architecture. Actual token/cost savings not measured.
+
 ## v1.3 — 2026-12-29
 - Make minimal-context execution the mandatory default: one task, usually 0–2 skills, no compulsory workflow-skill loading.
 - Shorten startup prompt; load HANDOFF and short Git status, then only relevant backlog rows, documents and source ranges.

@@ -2,7 +2,7 @@
 
 Локальный симулятор IT Project Management: Jira-подобная среда, виртуальная компания, 12 месяцев практики и подготовка к Middle IT PM.
 
-**Architecture Kit v1.3 — documentation only.** Приложение ещё не реализовано, команды запуска и тестирования будут добавлены в Foundation. Стек: Python, FastAPI, SQLite, Jinja2, HTMX, OpenRouter (openrouter/free), локально на Astra Linux.
+**Architecture Kit v1.4 — documentation only.** Приложение ещё не реализовано, команды запуска и тестирования будут добавлены в Foundation. Стек: Python, FastAPI, SQLite, Jinja2, HTMX, OpenRouter (openrouter/free), локально на Astra Linux.
 
 ## Для разработчика / AI agent
 - [START_HERE.md](START_HERE.md) — начало и возобновление работы.
@@ -16,4 +16,4 @@
 - [docs/CODE_NAVIGATION.md](docs/CODE_NAVIGATION.md) — точечный поиск и выборочная загрузка 17 skills.
 - [CHANGELOG.md](CHANGELOG.md) — изменения комплекта.
 
-Первая задача: NIRA-001. Проверка целевого окружения и запуск приложения ещё не выполнялись. Не коммитьте .env, локальную БД, персональные данные или ключи.
+Команды агенту: `START`, `RESUME`, `NEXT`, `TASK NIRA-XXX`, `FIX описание`, `REVIEW`, `TEST`, `STATUS`, `STOP`. Правила в AGENTS.md. Первая задача: NIRA-001. Проверка целевого окружения и запуск приложения ещё не выполнялись. Не коммитьте .env, локальную БД, персональные данные или ключи.

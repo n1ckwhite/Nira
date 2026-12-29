@@ -122,13 +122,178 @@ Responsive: at <=1024px allow collapsible sidebar; at <=768px hide sidebar by de
 ## 4. Five reusable page patterns
 | Pattern | Pages | Layout |
 |---|---|---|
-| Dashboard | Home, Internship | Compact KPI summary row if meaningful, main work list and secondary deadlines/notifications panel; no invented metrics |
-| Data table | Projects, Backlog, Team, Risks, Documents | Title/action, filter row, table/list, optional detail drawer |
+| Dashboard | Home, Internship, Calendar | Compact KPI summary row if meaningful, main work list and secondary deadlines/notifications panel; no invented metrics |
+| Data table | Projects, My Work, Backlog, Team, Risks, Documents, Settings | Title/action, filter row, table/list, optional detail drawer |
 | Kanban | Board | Project/sprint header, filter row, horizontally scrolling workflow columns, issue drawer |
 | Split view | Inbox, Meetings, Knowledge | 280px list panel + flexible detail/chat/article, message composer at bottom for chat |
 | Analytics | Reports, Budget, Planning | Filters + actual chart/table, formula/legend; Gantt/WBS where appropriate; empty state if no baseline/data |
 
 Use these patterns rather than custom layouts for every page. Shared Jinja layout and components/partials; no speculative full component library. Add page-specific CSS only when common styles are insufficient. CSS tokens are the source of truth; do not generate palettes, run design research, select another UI framework or install packages for aesthetic reasons. A concrete usability/accessibility defect may justify a scoped correction with evidence; do not silently change approved design.
+
+## 5. Screen blueprints — approved navigation and layout
+
+These are design contracts, not implemented screens. Use the existing shell, tokens and five page patterns. Read only the current screen heading and applicable shared rules. Routes below are illustrative targets; reuse existing route names if implemented. No new domain behavior beyond MASTER_SPEC and BACKLOG; controls appear only when their backing use case exists. Do not populate production screens with mock numbers, messages or progress.
+
+Navigation groups (17 entries): Workspace: Home, My Work, Inbox, Projects, Team, Calendar, Meetings. Current project: Backlog, Board, Planning, Reports, Risks, Budget, Documents. Learning: Internship, Knowledge. Settings at bottom. Project overview is the Projects detail page, not an eighteenth navigation entry. Hide unavailable links or clearly mark them unavailable; project-specific links require a selected project.
+
+### Home — Dashboard
+```text
+[Home / virtual date]                 [Next workday in shared topbar]
+[Active projects] [Open blockers] [Due work] [Upcoming meetings]
+[My assignments / decisions (2fr)   | Today / upcoming events (1fr)]
+[Project summaries / actual status  | Recent inbox / escalations     ]
+```
+Data: actual project statuses, action items, workday deadlines and capacity. Open a row to its real destination. Metrics only when applicable and calculated; no invented completion percentage. Empty: start/create project if mode allows or begin internship. Next day appears only after simulation is available.
+
+### My Work — Data table
+```text
+[Моя работа]                         [Project / due date filters]
+[Assigned to me | Decisions | Action items | Overdue]
+[Key | Title | Project | Priority | Due | Status | Open]
+```
+Aggregate actual PM assignments and meeting action items; distinguish tasks from decisions, show type, owner and due date. Open source entity; complete through appropriate service. No auto-completion of employee work. Empty: no current assignments.
+
+### Inbox — Split view
+```text
+[Входящие]                         [All / Unread / Escalations / System]
+[280px event list                | Selected message / event details]
+[Sender / type / unread / date   | Context / linked entity         ]
+[                               | Reply / open meeting / create linked task]
+```
+Filters and unread state come from persisted events; mark read only on explicit supported interaction. Reply available for messages; open meeting or create task only when applicable and confirmed. Show pending/failed AI and retry. Empty: no incoming events; preserve selected conversation on refresh.
+
+### Projects — Data table + detail
+```text
+[Проекты]                                      [+ Создать проект]
+[Search | Status | Methodology | Active / Archive]
+[Name / key | Methodology | Status | Deadline | Progress* | Actions]
+[Project detail: Goal / dates / budget / members / linked views]
+```
+Create manually or via validated scenario/template/AI preview when available. Open/switch, pause/archive with appropriate status validation and confirmation. Progress* only if defined and calculable; otherwise em dash. Detail links to project pages. Empty: offer permitted creation path.
+
+### Backlog — Data table
+```text
+[Project / Backlog]                              [+ Задача]
+[Search | Epic | Type | Priority | Assignee | Sprint]
+[Rank | Key | Type | Title | Status | Priority | SP | Estimate | Assignee]
+[Optional issue drawer: fields / comments / history / dependencies]
+```
+Support ranking, refinement, sprint assignment and inline estimates when implemented. Story Points and time separate; do not convert automatically. Use actual issue types and workflow. Filter state survives partial updates. Empty: create issue; filtered empty: clear filters.
+
+### Board — Kanban
+```text
+[Project / Board] [Sprint or flow context]        [+ Задача]
+[Search | Assignee | Epic | Quick filters]
+[Backlog] [To Do] [In Progress] [Code Review] [QA] [Done]
+[count/WIP] [cards: key, title, type, priority, estimate, assignee]
+[Horizontal scroll; optional right issue drawer]
+```
+Use actual configured workflow, not hardcoded lane assumptions. Blocked flag independent of status. DnD sends target rank/status and expected version; keyboard status action and rollback on rejection. WIP count and limits from server. No merged Review/QA stage. Empty lane remains visible.
+
+### Planning — Analytics
+```text
+[Планирование]                         [Project / horizon]
+[Sprints | Gantt | WBS | Requirements | Dependencies | Resources]
+[Context-specific controls]
+[Tree / list on left where applicable | timeline / detail on right]
+```
+Show methodology-relevant tabs: sprint controls for Scrum/Scrumban where applicable, phases/baselines for Waterfall, flow planning without mandatory sprint for Kanban. Gantt actual vs baseline, WBS separate hierarchy, dependencies/CPM with cycle error. Requirements version and traceability. Start/close sprint and approvals through services; empty timeline if no plan.
+
+### Team — Data table
+```text
+[Команда]                              [Project / Role / Availability]
+[Участники | Загрузка | Компетенции]
+[Name / initials | Role | Project(s) | Capacity | Allocation | Status]
+[Drawer: profile / schedule / assignments / availability]
+```
+Use actual shared capacity and calendars across projects; show overload explicitly, not capped misleadingly. Vacation, sick leave, overtime and unavailable state from simulation. Assignment/allocation only via supported commands; Internship role constraints apply.
+
+### Calendar — Dashboard
+```text
+[Календарь]                         [Previous / Today / Next] [Week / Month]
+[Virtual date / working calendar / event filters]
+[Time rows x working days: meetings / sprint events / absences]
+[Selected event detail / agenda / participants]
+```
+Use virtual calendar, not real system date. Label nonworking days, absences and overlaps; meetings consume capacity via service. Mobile/keyboard fallback: chronological agenda list. Navigation changes viewed period, not simulation day. Empty: no events in period.
+
+### Meetings — Split view
+```text
+[Встречи]                                  [+ Встреча]
+[280px meeting list              | Title / virtual date / participants]
+[Upcoming / Active / Closed      | Agenda / ordered transcript]
+[                                | Composer / AI pending or failed]
+[                                | Decisions / action items / close + minutes]
+```
+Individual and group conversations use actual participants, duration and persistence. Participant selector, agenda and action-item review; proposed business changes require confirmation. Close meeting via service, minutes read-only/versioned as appropriate. No fabricated messages or hidden future information.
+
+### Reports — Analytics
+```text
+[Отчёты]                           [Project | Sprint | Virtual range]
+[Velocity | Burndown | Burnup | CFD | Cycle Time | Lead Time | Throughput]
+[Applicable real summary values]
+[Chart / units / legend / formula tooltip]
+[Underlying data table / as-of date / no-data state]
+```
+Only methodology-applicable metrics; definitions from docs/METRICS.md. Include WIP, blocked time, aging, quality and resources as supported by stage. Historical charts use snapshots/history; no fake series or SP conversion. Empty vs zero distinguished; table fallback accessible.
+
+### Risks — Data table
+```text
+[Риски]                                         [+ Риск]
+[Register | Matrix 5x5] [Project | Owner | Status | Score]
+[Risk | Probability 1–5 | Impact 1–5 | Score | Owner | Status]
+[Drawer: trigger / strategy / mitigation / contingency / linked issue]
+```
+Matrix axes explicitly labelled probability and impact 1–5; cells display counts, select cell to filter register. Score derived from documented risk rules, never random. Realize risk via supported service and linked problem; actions and history visible. Empty: no registered risks, not zero risk exposure.
+
+### Budget — Analytics
+```text
+[Бюджет]                             [Project | Virtual period]
+[Approved] [Planned] [Actual] [Forecast] [Variance]
+[Plan/fact timeline or table] [Cost category summary]
+[Expense ledger: Date | Type | Amount RUB | Source | Details]
+```
+RUB display; integer kopecks internally. Actual costs from work logs and expenses without duplication. EVM only with valid baseline/value; undefined values shown as unavailable. Record expense/change approval only when implemented. No invented cost projections.
+
+### Documents — Data table
+```text
+[Документы]                                [+ Документ]
+[Type | Project | Approval state | Search]
+[Title | Type | Version | Updated virtual date | Owner | Status]
+[Drawer: document content / versions / review / approve]
+```
+Use existing document templates, version history and virtual approval service. Render untrusted content safely; no arbitrary execution. Empty: create from supported template. No silent overwrite of approved baseline/version. 
+
+### Internship — Dashboard
+```text
+[Стажировка PM]                      [Virtual month / Current level]
+[12-month timeline: completed / current / upcoming]
+[Current work assignment & acceptance   | Mentor feedback / next action]
+[Competency evidence / milestones       | Assessment / Interview links]
+```
+Show actual month, milestone and evidence; no fake score or automatic Middle promotion. Mentor early assistance, Middle post-action assessment only. Separate work tasks from training/interview. Only reveal allowed scenario facts; future tasks not exposed. Use existing 12-month progression (not seven fictional modules from concept art).
+
+### Knowledge — Split view
+```text
+[База знаний]                              [Search terms]
+[280px categories / articles    | Title / definition / example]
+[Methods / Metrics / Practices | Formula / common errors]
+[Templates / Glossary           | Related concepts / template links]
+```
+Local articles and glossary, offline search. Link from metric tooltips to definitions where implemented. No mandatory external learning service or live LLM. No-match state with clear search action.
+
+### Settings — Data table / grouped forms
+```text
+[Настройки]
+[Appearance] [Theme: Light / Dark]
+[Calendar]   [Workdays / hours / holidays]
+[AI]         [Model / timeout / limits / connection test]
+[Data]       [Import / export / backup / restore]
+```
+Use simple grouped forms, no sixth page pattern. Theme persisted locally. API key remains server env; show configured/not configured only, never raw key. Connection test explicit. Import/restore/delete validated and confirmed; show backup status based on evidence. Seed/debug controls only if supported and safe, not a way to bypass internship rules.
+
+## 6. Implementation and acceptance of screen skeletons
+Build shared shell/tokens in F1 with real project/issue paths; add navigation and screen contents in their existing BACKLOG phase, not all seventeen empty pages first. Reuse shared Jinja components and five patterns. Each implemented screen: correct nav/context, real data or meaningful empty state, only working actions, visible loading/error states, keyboard access, both themes, responsive horizontal overflow where needed. Keep virtual date consistent and server authoritative. Visual concepts are references to layout only; exact tokens and this specification override illustrative artwork. No new research, asset dependencies, backlog tasks or design iterations are required.
 
 ## Экраны и действия
 - Home: активные проекты, поручения, просрочки, блокеры, встречи, capacity, inbox, deadlines. No fabricated numbers.

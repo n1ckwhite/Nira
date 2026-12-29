@@ -1,6 +1,7 @@
 # Changelog — architecture kit
 
 ## v1.4 — 2026-12-29
+- Approve 17 screen blueprints and navigation groups in docs/UI.md; preserve existing design tokens, five patterns, domain requirements and staged implementation. No new files or dependencies.
 - Approve NIRA Design System v1.0 in existing docs/UI.md: Jira functionality + Linear restraint, fixed light/dark tokens, shared shell, components and five page patterns. Align web-ui skill and agent rules. No new files or UI dependencies; CSS implementation remains in Foundation.
 - Add nine short agent commands to AGENTS.md; default one command, one task/action, read-only review/status, test without code edits, explicit stop.
 - Reduce PROMPT.md to START; align startup/resume/checkpoint documentation.

@@ -2,8 +2,8 @@
 
 - 2026-12-29 / main / documentation kit v1.4; product implementation not started.
 - Next: NIRA-001 (F0), BACKLOG.md and docs/tasks/NIRA-001.md.
-- Base observed: 8e897b840d5c2fbb69dfee943225bae570aa27cf. No application files or tests; no runtime tests run.
-- Change: command-based execution, minimal-context rules, approved Design System v1.0 (docs/UI.md; use only for UI tasks). 17 skills retained, 57 tasks unchanged.
+- Base observed: 28ea015aa7e20fd13960fbe84c704be2ccb2acba. No application files or tests; no runtime tests run.
+- Change: command-based execution, minimal-context rules, approved Design System v1.0 and 17 screen blueprints (docs/UI.md; read only current UI section). 17 skills retained, 57 tasks unchanged.
 - Unverified: Astra/Python/SQLite, agent tools/skill discovery, real token savings; local dirty state unknown.
 - Resume: START or RESUME; AGENTS.md, short Git status, NIRA-001 row and task card. Read only necessary sections; no automatic skill loading.
 

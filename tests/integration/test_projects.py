@@ -972,3 +972,39 @@ async def test_scrum_scope_and_stale_round(web, workflow):
     stale = dict(token, revision=revision, expected_version="1", card="5")
     assert (await browser.post(url + "/poker/vote", data=stale)).status_code == 409
     assert (await browser.post(url + "/poker/vote", data=dict(stale, expected_version="2"))).status_code == 422
+
+
+@pytest.mark.parametrize("method", ["Kanban", "Scrumban"])
+async def test_flow_queue_classes_and_capacity_without_sprint(web, method):
+    browser, token, settings = web
+    await browser.post("/projects", data={**token, **PROJECT, "methodology": method})
+    base = "/projects/1/issues"
+    for n in (1, 2, 3):
+        await browser.post(base, data={**token, **ISSUE})
+        assert (await browser.post(f"{base}/{n}/move", data={
+            **token, "expected_version": 1, "target": "todo"})).status_code == 303
+    edit = {**token, "title": ISSUE["title"], "priority": "Medium", "expected_version": 2,
+            "description": "", "labels": "",
+            "acceptance_criteria": "", "start_date": "", "due_date": "", "parent_id": "", "predecessors": ""}
+    url = base + "/3/details"
+    assert (await browser.post(url, data=dict(edit, service_class="unknown"))).status_code == 422
+    assert (await browser.post(url, data=dict(edit, service_class="Expedite"))).status_code == 303
+    assert (await browser.post(url, data=dict(edit, service_class="Standard"))).status_code == 409
+    async with client(settings) as restarted:
+        assert "Standard → Expedite" in (await restarted.get(base + "/3")).text
+        assert "Взять PM-3" in (await restarted.get(BOARD)).text
+    start = {**token, "expected_version": 2, "target": "in_progress"}
+    for path in (base + "/1/move", BOARD + "/issues/1/move?type=Bug"):
+        result = await browser.post(path, data=start, headers=HX)
+        assert result.status_code == 409 and "PM-3" in result.text
+    await browser.post(BOARD + "/limits/in_progress", data={**token, "expected_version": 1, "limit": 1})
+    assert (await browser.post(BOARD + "/issues/3/move", data=dict(start, expected_version=3))).status_code == 303
+    await browser.post(base + "/1/move", data=dict(start, target="block", reason="wait"))
+    full = await browser.post(base + "/2/move", data=start)
+    assert full.status_code == 409 and "Достигнут лимит WIP" in full.text
+    assert "Нет места в In Progress" in (await browser.get(BOARD)).text
+    for version, target in enumerate(("code_review", "qa", "done"), 4):
+        assert (await browser.post(base + "/3/move", data=dict(
+            start, target=target, expected_version=version))).status_code == 303
+    assert "Взять PM-2" in (await browser.get(BOARD)).text
+    assert (await browser.post(base + "/2/move", data=start)).status_code == 303

@@ -18,7 +18,7 @@
   {% for change in issue.history %}
   <p><time datetime="{{ change.virtual_date }}">{{ change.virtual_date }}</time> · №{{ change.sequence }} ·
     {% if change.event_type == 'issue.refined' %}
-      {% set labels = {'sprint_id': 'Спринт', 'rank': 'Позиция', 'priority': 'Приоритет', 'sp': 'SP', 'epic_id': 'ID эпика', 'planned_minutes': 'План, мин',
+      {% set labels = {'service_class': 'Класс сервиса', 'sprint_id': 'Спринт', 'rank': 'Позиция', 'priority': 'Приоритет', 'sp': 'SP', 'epic_id': 'ID эпика', 'planned_minutes': 'План, мин',
                        'title': 'Название', 'description': 'Описание', 'acceptance_criteria': 'Критерии приёмки',
                        'labels': 'Метки', 'parent_id': 'ID родителя', 'start_date': 'Начало',
                        'due_date': 'Срок', 'predecessors': 'Зависит от'} %}

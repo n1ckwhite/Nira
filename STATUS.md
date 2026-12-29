@@ -1,5 +1,10 @@
 # Development status — architecture kit v1.4
 
+## F3 in progress (2026-12-29, NIRA-018)
+
+- Migration 011 adds service classes. Kanban and Scrumban pull from To Do within project WIP limits without requiring a sprint.
+- make check exited 0 (54 tests + repeated smoke). Temporary 010 upgrade and backup restore passed. Headless Chrome verified the board and drawer in both themes. Astra and Python 3.10 remain unverified.
+
 ## F3 in progress (2026-12-29, NIRA-017)
 
 - Migration 010 stores versioned Product Goal, optional DoR, DoD, Increment evidence and local Planning Poker rounds. Existing closed credits are preserved.

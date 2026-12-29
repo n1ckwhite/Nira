@@ -25,6 +25,18 @@ class InvalidMove(Exception):
     pass
 
 
+FLOW_METHODS = ("Kanban", "Scrumban")
+
+
+class PullConflict(Exception):
+    pass
+
+
+def next_pull(issues: list[dict]) -> dict | None:
+    ready = (row for row in issues if row["code"] == "todo" and not row["reason"])
+    return min(ready, key=lambda row: (row["service_class"] != "Expedite", row["rank"]), default=None)
+
+
 class WipFull(Exception):
     pass
 
@@ -122,6 +134,7 @@ class ProjectService:
             result = {"project": projects[0], "issues": issues, "virtual_date": day}
             if (listing or board or number is not None) and projects[0]["methodology"] in ("Scrum", "Scrumban"):
                 result["rules"] = repo.scrum_rules(db, project_id)
+            result["flow"] = projects[0]["methodology"] in FLOW_METHODS
             if listing:
                 result["projects"] = repo.projects(db)
             if listing or board:
@@ -137,6 +150,8 @@ class ProjectService:
                 for issue in issues:
                     by_id[issue["state_id"]]["count"] += 1
                     issue["moves"] = available_moves(issue, options[issue["state_id"]])
+                if result["flow"]:
+                    result["pull"] = next_pull(issues)
                 result["wip"] = sum(lane["count"] for lane in lanes if lane["category"] == "active")
             return result
 
@@ -195,6 +210,11 @@ class IssueService:
             target = next((item for item in options if item["code"] == data.target), None)
             if target is None or bool(data.reason) != (data.target == "block"):
                 raise InvalidMove
+            if (issue["methodology"] in FLOW_METHODS and issue["code"] == "todo"
+                    and data.target == "in_progress"):
+                head = next_pull(repo.issues(db, project_id))
+                if head and head["id"] != issue["id"]:
+                    raise PullConflict(f"{issue['project_key']}-{head['number']}")
             if data.target == "done":
                 confirm(repo.scrum_rules(db, project_id), "dod", data.accepted)
             day = repo.virtual_date(db)
@@ -249,6 +269,8 @@ class IssueService:
             issue = rows[0]
             if issue["version"] != data.expected_version:
                 raise StaleVersion
+            if "service_class" in data.model_fields_set and issue["methodology"] not in FLOW_METHODS:
+                raise InvalidMove
             if data.start_date and data.due_date and data.start_date > data.due_date:
                 raise InvalidMove
             by_number = {row["number"]: row["id"] for row in repo.related_issues(db, issue)}

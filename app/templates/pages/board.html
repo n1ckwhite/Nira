@@ -8,6 +8,11 @@
   <span>{{ project.methodology }} · WIP проекта · {{ wip }}</span>
   <a href="/projects/{{ project.id }}#new-issue" hx-boost="false">+ Создать задачу</a>
 </div>
+{% if flow %}
+<p>Pull из To Do · Сначала Expedite, затем остальные по позиции в проекте. Задачи с блокировкой пропускаются.
+  {% if pull %}Следующая задача · {{ project.key }}-{{ pull.number }}{% else %}Нет доступных задач.{% endif %}
+</p>
+{% endif %}
 {% include "components/filters.html" %}
 {% if filters %}<p>Показано {{ visible|length }} из {{ issues|length }}. WIP учитывает все задачи проекта в работе.</p>{% endif %}
 <div class="board" tabindex="0" role="region" aria-label="Колонки доски">
@@ -46,6 +51,20 @@
       <a{% if focus == issue.number %} data-board-focus{% endif %} href="/projects/{{ project.id }}/issues/{{ issue.number }}" data-issue="{{ issue.number }}"
          hx-get="/projects/{{ project.id }}/issues/{{ issue.number }}?drawer={{ page }}&amp;{{ query }}" hx-push-url="false">{{ key }}</a> · {{ issue.type }} · {{ issue.priority }}
       <h3>{{ issue.title }}</h3>
+      {% if flow %}<span class="badge">{{ issue.service_class }}</span>{% endif %}
+      {% if flow and issue == pull and issue.moves|selectattr('code','equalto','in_progress')|list %}
+      {% set destination = lanes|selectattr('code','equalto','in_progress')|first %}
+      {% if destination.wip_limit and destination.count >= destination.wip_limit %}
+      <p class="board-warning">Нет места в {{ destination.name }} · WIP {{ destination.count }}/{{ destination.wip_limit }}</p>
+      {% else %}
+      <form method="post" action="{{ action }}" hx-post="{{ action }}" hx-disabled-elt="find button">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="expected_version" value="{{ issue.version }}">
+        <input type="hidden" name="target" value="in_progress">
+        <button type="submit">Взять {{ key }}</button>
+      </form>
+      {% endif %}
+      {% endif %}
       <p>Исполнитель · {{ 'Я' if issue.assignee else 'Не назначен' }}</p>
       <p>SP {{ issue.sp if issue.sp is not none else '—' }} · План {{ issue.planned_minutes|duration or '—' }}</p>
       {% if issue.reason %}<p class="board-warning">Заблокировано · {{ issue.reason }}</p>{% endif %}

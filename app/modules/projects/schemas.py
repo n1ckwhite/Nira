@@ -109,7 +109,11 @@ class WipLimit(Versioned):
         raise ValueError("Invalid limit")
 
 
+ServiceClass = Literal["Standard", "Expedite", "Fixed Date", "Intangible"]
+
+
 class IssueDetails(Versioned):
+    service_class: ServiceClass = "Standard"
     assignee: Literal["user"] | None = None
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(max_length=5000)

@@ -73,7 +73,7 @@ def projects(db: Connection, project_id: int | None = None) -> list[dict]:
 
 
 def issues(db: Connection, project_id: int, number: int | None = None) -> list[dict]:
-    sql = """SELECT i.*, s.code, s.category, b.reason, s.name AS state
+    sql = """SELECT i.*, p.methodology, p.key AS project_key, s.code, s.category, b.reason, s.name AS state
              FROM issues i JOIN workflow_states s ON i.state_id=s.id
              LEFT JOIN issue_blockers b ON b.issue_id=i.id AND b.resolved_date IS NULL
              JOIN projects p ON p.id=i.project_id WHERE p.workspace_id=? AND p.id=?"""
@@ -144,7 +144,7 @@ def park_rank(db: Connection, issue_id: int, spare: int) -> None:
 
 def refine(db: Connection, issue: dict, values: dict) -> bool:
     result = db.execute("""UPDATE issues SET sprint_id=:sprint_id, rank=:rank, priority=:priority, epic_id=:epic_id,
-                           sp=:sp, planned_minutes=:planned_minutes,
+                           service_class=:service_class, sp=:sp, planned_minutes=:planned_minutes,
                            title=:title, description=:description, acceptance_criteria=:acceptance_criteria,
                            labels=:labels, assignee=:assignee, parent_id=:parent_id, start_date=:start_date, due_date=:due_date,
                            version=version+1

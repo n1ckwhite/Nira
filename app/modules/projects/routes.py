@@ -12,18 +12,18 @@ from app.core.forms import FormData, is_partial
 
 from .schemas import (
     BacklogEdit, BoardMove, CARDS, IssueComment, IssueCreate, IssueDetails, IssueMove,
-    IssueType, Methodology, PokerCard, Priority, ProjectCreate, ScrumRules, SprintMember,
+    IssueType, Methodology, PokerCard, Priority, ProjectCreate, ScrumRules, ServiceClass, SprintMember,
     SprintPlan, Versioned, WipLimit,
 )
 from .service import (
-    CommentConflict, DuplicateKey, InvalidMove, IssueService, MissingConfirmation, NotFound, ProjectService,
+    CommentConflict, DuplicateKey, InvalidMove, IssueService, MissingConfirmation, NotFound, ProjectService, PullConflict,
     ScrumService, SprintService, StaleVersion, WipFull,
 )
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).resolve().parents[2] / "templates")
 templates.env.globals.update(comment_id=lambda: token_hex(16), methodologies=get_args(Methodology), types=get_args(IssueType),
-                             priorities=get_args(Priority))
+                             priorities=get_args(Priority), service_classes=get_args(ServiceClass))
 MESSAGES = {
     "key": "Начните с латинской буквы. Допустимы 1–16 латинских букв и цифр.",
     "name": "Введите название проекта до 120 символов.",
@@ -152,6 +152,9 @@ def submit_move(request: Request, pid: int, num: int, data: dict, *, board: bool
         status = 422
     except StaleVersion:
         message = "Задача уже изменилась. Проверьте текущий статус и выберите действие заново."
+        status = 409
+    except PullConflict as exc:
+        message = f"Сначала возьмите {exc} из To Do. Очередь учитывает весь проект."
         status = 409
     except WipFull as exc:
         name, limit = exc.args

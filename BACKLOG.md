@@ -23,7 +23,7 @@
 | NIRA-015 | F2 | DONE | Поиск и фильтры | NIRA-014 | Поиск и фильтры по проекту, статусу, приоритету, исполнителю; сохранение при HTMX swap. |
 | NIRA-016 | F3 | DONE | Sprint lifecycle и scope history | NIRA-015 | Goal, даты, start/close, scope changes, closed credit, перенос незавершённых. |
 | NIRA-017 | F3 | DONE | Scrum артефакты и оценки | NIRA-016 | Product Goal, DoR/DoD, Increment, planning poker/estimates с раздельными SP/часами. |
-| NIRA-018 | F3 | TODO | Kanban/Scrumban policies | NIRA-015 | Pull, WIP, классы сервиса; Kanban работает без sprint. |
+| NIRA-018 | F3 | DONE | Kanban/Scrumban policies | NIRA-015 | Pull, WIP, классы сервиса; Kanban работает без sprint. |
 | NIRA-019 | F3 | TODO | Waterfall/Hybrid phases | NIRA-015 | Milestones, baseline, phase gates, change request; без обязательных sprint. |
 | NIRA-020 | F3 | TODO | Requirements и SMART | NIRA-015 | Версии ФТ/НФТ, AC, traceability, approval, цель. |
 | NIRA-021 | F3 | TODO | WBS и оценки | NIRA-020 | Отдельное дерево, no cycles, leaf aggregation, expert/analog/three-point estimates. |

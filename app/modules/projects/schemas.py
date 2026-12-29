@@ -109,6 +109,7 @@ class WipLimit(Versioned):
 
 
 class IssueDetails(Versioned):
+    assignee: Literal["user"] | None = None
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(max_length=5000)
     priority: Priority
@@ -118,6 +119,11 @@ class IssueDetails(Versioned):
     due_date: str | None
     parent_id: int | None = Field(gt=0, le=2**63 - 1)
     predecessors: str = Field(max_length=1000)
+
+    @field_validator("assignee", mode="before")
+    @classmethod
+    def optional_assignee(cls, value):
+        return None if value == "" else value
 
     @field_validator("parent_id", mode="before")
     @classmethod

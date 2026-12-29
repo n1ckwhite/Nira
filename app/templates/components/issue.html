@@ -19,7 +19,11 @@
                        'labels': 'Метки', 'parent_id': 'ID родителя', 'start_date': 'Начало',
                        'due_date': 'Срок', 'predecessors': 'Зависит от'} %}
       {% for key, pair in change.changes.items() %}
-        {{ labels[key] }} {{ pair[0] if pair[0] is not none else '—' }} → {{ pair[1] if pair[1] is not none else '—' }}{% if not loop.last %} · {% endif %}
+        {% if key == 'assignee' %}
+        Исполнитель {{ 'Я' if pair[0] else 'Не назначен' }} → {{ 'Я' if pair[1] else 'Не назначен' }}
+        {% else %}
+        {{ labels[key] }} {{ pair[0] if pair[0] is not none else '—' }} → {{ pair[1] if pair[1] is not none else '—' }}
+        {% endif %}{% if not loop.last %} · {% endif %}
       {% endfor %}
     {% else %}
       {% if not change.old_status %}Задача создана · {{ change.new_status }}

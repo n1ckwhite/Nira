@@ -162,7 +162,7 @@ templates.env.filters["duration"] = duration
 
 
 def list_filters(request: Request, page: str) -> dict:
-    keys = ("q", "epic", "type", "priority")
+    keys = ("q", "epic", "type", "priority", "status", "assignee")
     if page == "board":
         keys += ("blocked",)
     return {key: request.query_params[key] for key in keys
@@ -176,7 +176,7 @@ def list_url(pid: int, page: str, filters: dict) -> str:
 def render_list(request: Request, pid: int, page: str, edit=None, error="", status=200, focus=None,
                 drawer=None, values=None, errors=None):
     service = ProjectService(request.app.state.settings.database_path)
-    context = service.detail(pid, board=page == "board")
+    context = service.detail(pid, board=page == "board", listing=True)
     filters = list_filters(request, page)
     rows = context["issues"]
     epics = {row["id"]: row for row in rows if row["type"] == "Epic"}
@@ -185,6 +185,8 @@ def render_list(request: Request, pid: int, page: str, edit=None, error="", stat
         row for row in rows
         if query in f"{context['project']['key']}-{row['number']} {row['title']}".casefold()
         and all(row[key] == filters[key] for key in ("type", "priority") if key in filters)
+        and ("status" not in filters or row["code"] == filters["status"])
+        and ("assignee" not in filters or (row["assignee"] or "unassigned") == filters["assignee"])
         and ("epic" not in filters or str(row["epic_id"]) == filters["epic"])
         and (filters.get("blocked") != "1" or row["reason"])
     ]
@@ -195,16 +197,32 @@ def render_list(request: Request, pid: int, page: str, edit=None, error="", stat
     context.update(partial=is_partial(request), page=page, csrf=request.app.state.csrf,
                    drawer=drawer, values=values or {}, errors=errors or {},
                    filters=filters, epics=epics, visible=visible, edit=edit, error=error, focus=focus,
+                   shared_query=urlencode(list_filters(request, "backlog")),
                    url=list_url(pid, page, filters), query=urlencode(filters))
     return templates.TemplateResponse(request=request, name=f"pages/{page}.html", context=context,
                                       status_code=status, headers={"Cache-Control": "no-store",
                                                                    "Vary": "HX-Request"})
 
 
+def open_list(request: Request, pid: int, page: str):
+    # Project selection changes the canonical path only on GET, never a mutation target.
+    selected = request.query_params.get("project")
+    if selected is not None:
+        target = identifier(selected)
+        filters = list_filters(request, page)
+        if target != pid:
+            filters.pop("epic", None)
+        return RedirectResponse(list_url(target, page, filters), status_code=303)
+    edit = request.query_params.get("edit") if page == "backlog" else None
+    response = render_list(request, pid, page, identifier(edit) if edit else None)
+    if is_partial(request) and not edit:
+        response.headers["HX-Push-Url"] = list_url(pid, page, list_filters(request, page))
+    return response
+
+
 @router.get("/projects/{project_id}/backlog", response_class=HTMLResponse)
 def backlog(request: Request, project_id: str):
-    edit = request.query_params.get("edit")
-    return render_list(request, identifier(project_id), "backlog", identifier(edit) if edit else None)
+    return open_list(request, identifier(project_id), "backlog")
 
 
 @router.post("/projects/{project_id}/backlog/{number}")
@@ -232,7 +250,7 @@ def refreshed(request: Request, pid: int, page: str, *, focus: int | str | None 
 
 @router.get("/projects/{project_id}/board", response_class=HTMLResponse)
 def board(request: Request, project_id: str):
-    return render_list(request, identifier(project_id), "board")
+    return open_list(request, identifier(project_id), "board")
 
 
 @router.post("/projects/{project_id}/board/limits/{code}")

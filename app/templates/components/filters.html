@@ -6,9 +6,22 @@
   <option value="{{ id }}"{% if selected == id|string %} selected{% endif %}>{{ project.key }}-{{ epic.number }} · {{ epic.title }}</option>
   {% endfor %}
 {% endmacro %}
-{% if issues %}
 <form class="backlog-controls" method="get" action="{{ base }}">
+  <label>Проект<select name="project">
+    {% for item in projects %}
+    <option value="{{ item.id }}"{% if item.id == project.id %} selected{% endif %}>{{ item.key }} · {{ item.name }}</option>
+    {% endfor %}
+  </select></label>
   <label>Поиск<input type="search" name="q" value="{{ filters.q }}" placeholder="Ключ или название"></label>
+  <label>Статус<select name="status"><option value="">Все</option>
+    {% for lane in lanes %}
+    <option value="{{ lane.code }}"{% if lane.code == filters.status %} selected{% endif %}>{{ lane.name }}</option>
+    {% endfor %}
+  </select></label>
+  <label>Исполнитель<select name="assignee"><option value="">Все</option>
+    <option value="user"{% if filters.assignee == 'user' %} selected{% endif %}>Я</option>
+    <option value="unassigned"{% if filters.assignee == 'unassigned' %} selected{% endif %}>Не назначен</option>
+  </select></label>
   <label>Эпик<select name="epic"><option value="">Все</option>{{ epic_options(filters.epic) }}</select></label>
   <label>Тип<select name="type"><option value="">Все</option>{{ options(types, filters.type) }}</select></label>
   <label>Приоритет<select name="priority"><option value="">Все</option>{{ options(priorities, filters.priority) }}</select></label>
@@ -20,5 +33,4 @@
   <button type="submit" class="secondary">Применить</button>
   {% if filters %}<a href="{{ base }}">Сбросить</a>{% endif %}
 </form>
-{% endif %}
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}

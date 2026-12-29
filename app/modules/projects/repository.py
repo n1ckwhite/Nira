@@ -146,7 +146,7 @@ def refine(db: Connection, issue: dict, values: dict) -> bool:
     result = db.execute("""UPDATE issues SET rank=:rank, priority=:priority, epic_id=:epic_id,
                            sp=:sp, planned_minutes=:planned_minutes,
                            title=:title, description=:description, acceptance_criteria=:acceptance_criteria,
-                           labels=:labels, parent_id=:parent_id, start_date=:start_date, due_date=:due_date,
+                           labels=:labels, assignee=:assignee, parent_id=:parent_id, start_date=:start_date, due_date=:due_date,
                            version=version+1
                            WHERE id=:id AND version=:version""", issue | values)
     return result.rowcount == 1

@@ -82,12 +82,12 @@ class ProjectService:
             db.row_factory = Row
             return {"projects": repo.projects(db), "virtual_date": repo.virtual_date(db)}
 
-    def detail(self, project_id: int, number: int | None = None, *, board: bool = False) -> dict:
+    def detail(self, project_id: int, number: int | None = None, *, board: bool = False, listing: bool = False) -> dict:
         if not self.path.is_file():
             raise NotFound
         with connect(self.path) as db:
             db.row_factory = Row
-            if board or number is not None:
+            if listing or board or number is not None:
                 db.execute("BEGIN")
             projects = repo.projects(db, project_id)
             if not projects:
@@ -106,8 +106,12 @@ class ProjectService:
                 issue["comments"] = repo.comments(db, issue, day)
                 issue["history"] = repo.issue_history(db, issue["id"], day)
             result = {"project": projects[0], "issues": issues, "virtual_date": day}
+            if listing:
+                result["projects"] = repo.projects(db)
+            if listing or board:
+                result["lanes"] = repo.lanes(db, project_id)
             if board:
-                lanes = repo.lanes(db, project_id)
+                lanes = result["lanes"]
                 by_id = {lane["id"]: lane for lane in lanes}
                 options = {}
                 for lane in lanes:
@@ -117,7 +121,6 @@ class ProjectService:
                 for issue in issues:
                     by_id[issue["state_id"]]["count"] += 1
                     issue["moves"] = available_moves(issue, options[issue["state_id"]])
-                result["lanes"] = lanes
                 result["wip"] = sum(lane["count"] for lane in lanes if lane["category"] == "active")
             return result
 
@@ -241,7 +244,7 @@ class IssueService:
             issue["predecessors"] = repo.predecessors(db, issue)
             if data.predecessors != issue["predecessors"]:
                 repo.replace_dependencies(db, issue, ids)
-            self._record_edit(db, project_id, issue, data.model_dump(exclude={"expected_version"}))
+            self._record_edit(db, project_id, issue, data.model_dump(exclude={"expected_version"}, exclude_unset=True))
 
     def refine(self, project_id: int, number: int, data: BacklogEdit) -> None:
         with unit_of_work(self.path) as db:

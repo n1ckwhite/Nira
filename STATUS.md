@@ -1,5 +1,10 @@
 # Development status — architecture kit v1.4
 
+## F2 local gate (2026-12-29, NIRA-015)
+
+- Migration 008 adds optional assignment to the workspace user. Board and backlog share project, search, workflow status, priority and assignee filters. Employee profiles and membership remain in NIRA-024.
+- make check exited 0 with 45 tests and repeated restart smoke, including accepted and rejected moves, persistent order and atomic audit history. Headless Chrome verified project switching, filters, assignment and reload on the light desktop board and dark mobile backlog. Astra and Python 3.10 remain unverified.
+
 ## F2 in progress (2026-12-29, NIRA-014)
 
 - Migration 007 stores issue comments linked to audit events. Posting preserves issue facts and version. HTMX replaces only the comments section.

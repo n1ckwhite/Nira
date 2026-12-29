@@ -689,3 +689,49 @@ async def test_comment_rejection_and_rollback(web, workflow):
         with pytest.raises(sqlite3.IntegrityError, match="comment failed"):
             await browser.post(url + "/comments", data=data)
         assert not db.execute("SELECT * FROM domain_events WHERE event_type='issue.commented'").fetchall()
+
+
+async def test_combined_filters_and_assignment(backlog):
+    browser, data, settings = backlog
+    details = {"csrf": data["csrf"], "expected_version": 1, "title": "Сбой", "priority": "High",
+               "description": "", "labels": "", "start_date": "", "due_date": "",
+               "acceptance_criteria": "", "parent_id": "", "predecessors": "", "assignee": "user"}
+    url = "/projects/1/issues/3/details"
+    assert (await browser.post(url, data={**details, "assignee": "system"})).status_code == 422
+    assert (await browser.post(url, data=details)).status_code == 303
+    filters = "?priority=High&status=backlog&assignee=user"
+    for path in (BOARD, BACKLOG):
+        result = await browser.get(path + filters + "&q=СБОЙ", headers=HX)
+        assert 'data-issue="3"' in result.text and 'data-issue="2"' not in result.text
+        assert 'value="backlog" selected' in result.text and 'value="user" selected' in result.text
+        free = await browser.get(path + "?assignee=unassigned")
+        assert 'data-issue="2"' in free.text and 'data-issue="3"' not in free.text
+    move = {"csrf": data["csrf"], "target": "todo", "expected_version": 2}
+    response = await browser.post(BOARD + "/issues/3/move" + filters, headers=HX, data=move)
+    assert response.headers["HX-Replace-Url"] == BOARD + filters
+    assert BACKLOG + filters.replace("&", "&amp;") in response.text
+    assert 'data-issue="3"' not in response.text
+    async with client(settings) as restarted:
+        result = await restarted.get(BACKLOG + "?status=todo&assignee=user")
+        assert 'data-issue="3"' in result.text and 'data-issue="1"' not in result.text
+    details.update(expected_version=3, assignee="")
+    saved = await browser.post(url + "?drawer=board&assignee=user", headers=HX, data=details)
+    assert saved.status_code == 200 and 'data-issue="3"' not in saved.text
+    assert 'value="user" selected' in saved.text and "Исполнитель" in saved.text
+
+
+async def test_project_filter_canonical_scope(backlog):
+    browser, data, _ = backlog
+    token = {"csrf": data["csrf"]}
+    await browser.post("/projects", data={**PROJECT, **token, "key": "WEB"})
+    for path in (BOARD, BACKLOG):
+        switched = await browser.get(path + "?project=2&epic=1&status=backlog&priority=Medium",
+                                     headers=HX, follow_redirects=True)
+        target = path.replace("/1/", "/2/") + "?priority=Medium&status=backlog"
+        assert switched.headers["HX-Push-Url"] == target
+        assert 'name="project"' in switched.text and 'value="2" selected' in switched.text
+        assert "Сбой" not in switched.text and "Запуск" not in switched.text
+        assert (await browser.get(path + "?project=bad")).status_code == 404
+    await browser.post("/projects/2/issues", data={**token, **ISSUE})
+    page = await browser.get(BOARD + "?project=2&q=web-1", follow_redirects=True)
+    assert "WEB-1</a>" in page.text and "PM-1</a>" not in page.text

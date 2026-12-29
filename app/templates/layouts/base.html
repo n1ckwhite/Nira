@@ -28,8 +28,8 @@
         {% if project %}
         <h2>Проект · {{ project.key }}</h2>
         <a href="/projects/{{ project.id }}"{% if page == 'project' %} aria-current="page"{% endif %}>Обзор проекта</a>
-        <a href="/projects/{{ project.id }}/backlog"{% if page == 'backlog' %} aria-current="page"{% endif %}>Бэклог</a>
-        <a href="/projects/{{ project.id }}/board"{% if page == 'board' %} aria-current="page"{% endif %}>Доска</a>
+        <a href="/projects/{{ project.id }}/backlog{% if shared_query %}?{{ shared_query }}{% endif %}"{% if page == 'backlog' %} aria-current="page"{% endif %}>Бэклог</a>
+        <a href="/projects/{{ project.id }}/board{% if shared_query %}?{{ shared_query }}{% endif %}"{% if page == 'board' %} aria-current="page"{% endif %}>Доска</a>
         {% if page == 'issue' %}
         <a href="/projects/{{ project.id }}/issues/{{ issue.number }}" aria-current="page">{{ self.title() }}</a>
         {% endif %}

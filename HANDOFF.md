@@ -1,6 +1,6 @@
 # Latest checkpoint
 
-- 2026-12-29 · task/NIRA-006 from task/NIRA-005 (7c4f805), local only, no push.
-- NIRA-006 DONE. scripts/dev.py, Makefile, tests/integration/test_dev.py, README.md, docs/DEV_COMMANDS.md. Backup requires explicit paths and a destination directory supporting hard links.
-- Clean make setup twice, targeted backup tests (2), make check (syntax, 21 tests and 1 smoke), temporary HTTP restart harness with migrate and backup all exited 0. Existing FastAPI/OpenTelemetry warning. See STATUS.md for commands. Servers stopped, no user DB used.
-- No local blocker. Astra and Python 3.10 unverified. Next NIRA-007, review F1 acceptance and ADRs before closing the stage.
+- 2026-12-29 · task/NIRA-007 from task/NIRA-006 (47f8346), local only, no push.
+- NIRA-007 DONE. F1 closed locally. Updated BACKLOG.md, STATUS.md, docs/adr/0001-core-decisions.md, PROJECT_MAP.md and START_HERE.md. No runtime changes.
+- Fresh archive of 47f8346 on macOS arm64, Python 3.12.13. Setup, check (21 tests and repeated smoke), migrate twice and HTTPX process restart acceptance exited 0. See STATUS.md for evidence and warning. No user DB used.
+- No local blocker. Astra and Python 3.10 unverified. Next NIRA-008 (F2), issue workflow transitions and stale version checks.

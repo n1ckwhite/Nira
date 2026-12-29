@@ -1,5 +1,7 @@
 # ADR-0001 — baseline decisions
-Status: proposed implementation baseline; product stack confirmed by user, concrete library choices require environment verification.
+Status: accepted for the implemented F1 scope (NIRA-007). Later choices remain provisional.
+
+F1 uses one FastAPI process, SQLite repositories and numbered SQL migrations. Project and issue creation write state and journal events in one transaction. Jinja2 renders full pages and HTMX 2.0.11 fragments from the same forms. The local HTMX distribution includes its license. Drag and drop, charts, day processing and LLM proposals remain outside F1.
 
 | Decision | Alternatives | Selected and rationale | Risks / verification |
 |---|---|---|---|
@@ -12,4 +14,4 @@ Status: proposed implementation baseline; product stack confirmed by user, concr
 | Frontend | native drag, SortableJS, heavyweight SPA | provisional SortableJS, local vendor; keyboard fallback | license/version/compatibility verify; no unverified latest claims |
 | Charts | SVG, Chart.js, external dashboard | provisional Chart.js local vendor or SVG if sufficient; server data | verify library and accessibility, table fallback |
 
-No dependency version or ASTRA 3 skill loader compatibility is asserted verified. If target environment contradicts selection, document options using AGENTS criteria and choose smallest compatible adjustment without replacing agreed stack.
+Local verification of the pinned dependencies is recorded in [STATUS.md](../../STATUS.md). Astra Linux, Python 3.10 execution and ASTRA 3 skill loading remain unverified. If target environment contradicts selection, document options using AGENTS criteria and choose smallest compatible adjustment without replacing agreed stack.

@@ -1,5 +1,12 @@
 # Development status — architecture kit v1.4
 
+## F1 closed locally (2026-12-29, NIRA-007)
+
+- Tested tracked files from `git archive 47f8346` in a fresh temporary directory on macOS arm64, Python 3.12.13. Temporary NIRA_DATA_DIR, empty OPENROUTER_API_KEY.
+- `python3 scripts/dev.py setup`, `check` and two `migrate` runs exited 0. Syntax checks, 21 tests and the repeated restart smoke passed. FastAPI emitted the existing OpenTelemetry deprecation warning.
+- HTTPX acceptance harness exited 0. Two `python3 scripts/dev.py run` processes in succession on 127.0.0.1:8000 returned health 200. Both form submissions returned 303. After restart the list, project and issue pages returned 200 with the saved data. Two user events persisted, integrity_check returned ok and foreign_key_check returned no rows. Both servers stopped.
+- Reviewed routes, templates, controls and developer commands. No critical F1 placeholders found. Browser checks are recorded under NIRA-005. ADR-0001 reflects the implemented scope. Astra bootstrap timing and Python 3.10 execution remain unverified.
+
 ## F1 developer commands and local acceptance (2026-12-29, task/NIRA-006)
 
 - macOS arm64, Python 3.12.13. Clean temporary checkout of setup inputs, make setup twice exited 0. Existing environment setup twice also exited 0.

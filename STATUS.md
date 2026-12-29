@@ -1,5 +1,11 @@
 # Development status — architecture kit v1.4
 
+## F1 shell and HTMX (2026-12-29, task/NIRA-005)
+
+- Responsive navigation, theme persistence and server virtual date. Local HTMX 2.0.11 (0BSD), verified archive integrity. Full forms use 303 and HTMX returns fragments. Host middleware and shared Origin/CSRF checks cover both.
+- Three initial HTMX tests failed before implementation. Final targeted 10 and full 19 passed (exit 0, existing FastAPI/OpenTelemetry warning).
+- Headless Chrome with temporary Playwright and isolated Uvicorn DB. Fixed history restoration JS error and stale theme label, reran both creation flows with JS on/off, back navigation, mobile menu, 403/409/422 feedback (exit 0). Astra and Python 3.10 unverified. F1 gate pending NIRA-006.
+
 ## F1 projects and issues (2026-12-29, task/NIRA-004)
 
 - Full-page HTML create/list/read, transactional workflow copies and audit. Baseline Host/Origin/CSRF checks. Shared navigation and HTMX remain in F1.

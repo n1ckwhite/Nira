@@ -81,3 +81,8 @@ def issues(db: Connection, project_id: int, number: int | None = None) -> list[d
         sql += " AND i.number=?"
         args += (number,)
     return [dict(row) for row in db.execute(sql + " ORDER BY i.rank", args)]
+
+
+def virtual_date(db: Connection) -> str | None:
+    row = db.execute("SELECT virtual_date FROM workspaces WHERE id=?", (WORKSPACE,)).fetchone()
+    return row[0] if row else None

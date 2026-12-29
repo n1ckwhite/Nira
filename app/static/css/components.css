@@ -28,7 +28,7 @@ button {
 }
 button:hover { background: var(--primary-hover); }
 [role="alert"] { color: var(--danger); }
-table { width: 100%; border-collapse: collapse; text-align: left; }
+table { min-width: 440px; width: 100%; border-collapse: collapse; text-align: left; }
 th, td { height: var(--row); padding: 0 var(--s3); border-bottom: 1px solid var(--border); }
 th { color: var(--text-secondary); font-size: var(--text-small); white-space: nowrap; }
 tbody tr:hover { background: var(--hover); }
@@ -42,3 +42,22 @@ tbody tr:hover { background: var(--hover); }
   white-space: nowrap;
 }
 .description { white-space: pre-wrap; }
+button.secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+button.secondary:hover { background: var(--hover); }
+button:disabled { cursor: wait; opacity: .7; }
+#feedback:not(:empty), #loading {
+  position: fixed;
+  z-index: 1;
+  top: var(--s2);
+  right: var(--s2);
+  max-width: calc(100% - var(--s4));
+  padding: var(--s2) var(--s3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+#feedback p { margin: 0; }
+#loading:not(.htmx-request) { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .htmx-indicator { transition: none !important; }
+}

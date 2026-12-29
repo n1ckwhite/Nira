@@ -1,17 +1,60 @@
+{% if not partial %}
 <!doctype html>
 <html lang="ru">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}{% endblock %} · NIRA</title>
+  <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"historyRestoreAsHxRequest":false,"historyCacheSize":0}'>
+  <script src="/static/js/workspace.js"></script>
+  <script defer src="/static/vendor/htmx/htmx.min.js"></script>
   {% for sheet in ['tokens', 'base', 'components'] %}
   <link rel="stylesheet" href="/static/css/{{ sheet }}.css">
   {% endfor %}
+{% endif %}
+  <title>{% block title %}{% endblock %} · NIRA</title>
+{% if not partial %}
 </head>
-<body>
-  <header><nav><strong>NIRA</strong> <a href="/projects">Проекты</a>
-    {% block trail %}{% endblock %}
-  </nav></header>
-  <main>{% block content %}{% endblock %}</main>
+<body hx-history="false">
+  <div id="feedback" aria-live="assertive"></div>
+  <div id="workspace" hx-boost="true" hx-target="#workspace" hx-swap="innerHTML"
+       hx-indicator="#loading" hx-sync="#workspace:drop">
+{% endif %}
+    <aside id="sidebar">
+      <strong class="wordmark">NIRA</strong>
+      <nav aria-label="Рабочее пространство">
+        <h2>Рабочее пространство</h2>
+        <a href="/projects"{% if page == 'projects' %} aria-current="page"{% endif %}>Проекты</a>
+        {% if project %}
+        <h2>Проект · {{ project.key }}</h2>
+        <a href="/projects/{{ project.id }}"{% if page == 'project' %} aria-current="page"{% endif %}>Обзор проекта</a>
+        {% if page == 'issue' %}
+        <a href="/projects/{{ project.id }}/issues/{{ issue.number }}" aria-current="page">{{ self.title() }}</a>
+        {% endif %}
+        {% endif %}
+      </nav>
+      <button type="button" class="secondary theme" data-theme-toggle>Тёмная тема</button>
+    </aside>
+    <div class="content">
+      <header>
+        <button type="button" class="secondary menu" aria-controls="sidebar" aria-expanded="false">Меню</button>
+        <nav aria-label="Путь" class="crumbs">
+          {% if project %}
+          <a href="/projects">Проекты</a> /
+          {% if page == 'issue' %}
+          <a href="/projects/{{ project.id }}">{{ project.name }}</a> /
+          {% endif %}
+          {% endif %}
+          <span aria-current="page">{{ self.title() }}</span>
+        </nav>
+        {% if virtual_date %}
+        <time datetime="{{ virtual_date }}" title="Виртуальная дата">{{ virtual_date }}</time>
+        {% endif %}
+      </header>
+      <main tabindex="-1">{% block content %}{% endblock %}</main>
+    </div>
+{% if not partial %}
+  </div>
+  <div id="loading" class="htmx-indicator" role="status">Загрузка…</div>
 </body>
 </html>
+{% endif %}

@@ -1,4 +1,5 @@
 import secrets
+from html import escape
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -7,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.config import Settings
+from app.core.forms import FormError, is_partial
 from app.modules.projects.routes import router
 from app.modules.projects.service import NotFound
 
@@ -20,9 +22,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"))
     application.include_router(router)
 
+    @application.exception_handler(FormError)
     @application.exception_handler(NotFound)
-    async def missing(request: Request, exc: NotFound):
-        return HTMLResponse('Страница не найдена. <a href="/projects">Проекты</a>', status_code=404)
+    async def page_error(request: Request, exc: FormError | NotFound):
+        status, message = 404, "Страница не найдена."
+        if isinstance(exc, FormError):
+            status, message = exc.status_code, exc.detail
+        headers = {"Vary": "HX-Request", "Cache-Control": "no-store"}
+        body = f'<p role="alert">{escape(message)}</p>'
+        if is_partial(request):
+            headers.update({"HX-Retarget": "#feedback", "HX-Reswap": "innerHTML",
+                            "HX-Push-Url": "false"})
+        else:
+            body = ('<!doctype html><html lang="ru"><meta charset="utf-8">'
+                    '<title>Ошибка · NIRA</title>' + body + '<a href="/projects">Проекты</a></html>')
+        return HTMLResponse(body, status_code=status, headers=headers)
 
     @application.get("/health")
     def health() -> dict[str, str]:

@@ -1,0 +1,68 @@
+(() => {
+  const root = document.documentElement;
+  const mobile = matchMedia("(max-width: 768px)");
+  root.classList.add("js");
+  try {
+    if (localStorage.getItem("nira.theme") === "dark") root.dataset.theme = "dark";
+  } catch { /* Storage may be disabled. */ }
+
+  function syncControls() {
+    const theme = document.querySelector("[data-theme-toggle]");
+    if (!theme) return;
+    theme.textContent = root.dataset.theme === "dark" ? "Светлая тема" : "Тёмная тема";
+    const expanded = mobile.matches === root.classList.contains("menu-toggled");
+    document.querySelector(".menu").setAttribute("aria-expanded", String(expanded));
+  }
+
+  function closeMobileMenu() {
+    if (mobile.matches) root.classList.remove("menu-toggled");
+    syncControls();
+  }
+
+  document.addEventListener("DOMContentLoaded", syncControls);
+  mobile.addEventListener("change", () => {
+    root.classList.remove("menu-toggled");
+    syncControls();
+  });
+  document.addEventListener("click", event => {
+    if (event.target.closest(".menu")) {
+      root.classList.toggle("menu-toggled");
+      syncControls();
+    }
+    if (event.target.closest("[data-theme-toggle]")) {
+      root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+      try { localStorage.setItem("nira.theme", root.dataset.theme); } catch { /* Session only. */ }
+      syncControls();
+    }
+  });
+
+  function showError() {
+    const alert = document.createElement("p");
+    alert.setAttribute("role", "alert");
+    alert.textContent = "Не удалось загрузить данные. Проверьте соединение и обновите страницу.";
+    document.querySelector("#feedback").replaceChildren(alert);
+  }
+
+  document.addEventListener("htmx:beforeRequest", () => {
+    document.querySelector("#feedback").replaceChildren();
+  });
+  document.addEventListener("htmx:beforeSwap", event => {
+    const { xhr } = event.detail;
+    if ([403, 404, 409, 413, 415, 422].includes(xhr.status) &&
+        xhr.getResponseHeader("Content-Type")?.startsWith("text/html")) {
+      event.detail.shouldSwap = true;
+      event.detail.isError = false;
+    }
+  });
+  for (const name of ["responseError", "sendError", "timeout", "swapError"]) {
+    document.addEventListener("htmx:" + name, showError);
+  }
+  document.addEventListener("htmx:historyRestore", closeMobileMenu);
+  document.addEventListener("htmx:historyCacheMissLoadError", showError);
+  document.addEventListener("htmx:afterSettle", event => {
+    if (event.detail.target?.id !== "workspace") return;
+    closeMobileMenu();
+    const invalid = document.querySelector("label [role=alert]")?.previousElementSibling;
+    (invalid || document.querySelector("main")).focus();
+  });
+})();

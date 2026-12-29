@@ -1,7 +1,6 @@
 {% extends "layouts/base.html" %}
 {% set issue = issues[0] %}
 {% block title %}{{ project.key }}-{{ issue.number }}{% endblock %}
-{% block trail %} / <a href="/projects/{{ project.id }}">{{ project.name }}</a>{% endblock %}
 {% block content %}
 <h1>{{ self.title() }} · {{ issue.title }}</h1>
 <section>

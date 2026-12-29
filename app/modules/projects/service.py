@@ -40,12 +40,12 @@ class ProjectService:
             event = repo.audit(db, project_id, "project.created", data.model_dump() | {"state": "Draft"})
             return Created(project_id, event)
 
-    def list(self) -> list[dict]:
+    def overview(self) -> dict:
         if not self.path.is_file():
             raise NotFound
         with connect(self.path) as db:
             db.row_factory = Row
-            return repo.projects(db)
+            return {"projects": repo.projects(db), "virtual_date": repo.virtual_date(db)}
 
     def detail(self, project_id: int, number: int | None = None) -> dict:
         if not self.path.is_file():
@@ -58,7 +58,7 @@ class ProjectService:
             issues = repo.issues(db, project_id, number)
             if number is not None and not issues:
                 raise NotFound
-            return {"project": projects[0], "issues": issues}
+            return {"project": projects[0], "issues": issues, "virtual_date": repo.virtual_date(db)}
 
 
 @dataclass

@@ -1,12 +1,12 @@
-import secrets
 from pathlib import Path
-from typing import Annotated, get_args
-from urllib.parse import parse_qsl
+from typing import get_args
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
+
+from app.core.forms import FormData, is_partial
 
 from .schemas import IssueCreate, IssueType, Methodology, Priority, ProjectCreate
 from .service import DuplicateKey, IssueService, NotFound, ProjectService
@@ -27,45 +27,31 @@ MESSAGES = {
 }
 
 
-async def protected_form(request: Request) -> dict[str, str]:
-    origin = request.headers.get("origin")
-    if origin is not None and origin != str(request.base_url).rstrip("/"):
-        raise HTTPException(403, "Недопустимый источник запроса")
-    if request.headers.get("content-type", "").split(";")[0] != "application/x-www-form-urlencoded":
-        raise HTTPException(415, "Ожидается HTML-форма")
-    body = bytearray()
-    async for chunk in request.stream():
-        if len(body) + len(chunk) > 65536:
-            raise HTTPException(413, "Слишком большая форма")
-        body.extend(chunk)
-    try:
-        pairs = parse_qsl(body.decode(), keep_blank_values=True, max_num_fields=16, errors="strict")
-    except ValueError:
-        raise HTTPException(422, "Некорректная форма") from None
-    data = dict(pairs)
-    if len(data) != len(pairs):
-        raise HTTPException(422, "Повторяющиеся поля")
-    if not secrets.compare_digest(data.pop("csrf", "").encode(), request.app.state.csrf.encode()):
-        raise HTTPException(403, "Обновите страницу и повторите отправку")
-    return data
-
-
-FormData = Annotated[dict[str, str], Depends(protected_form)]
-
-
 def render(request: Request, project_id: int | None = None, number: int | None = None,
            data=None, errors=None, status=200):
     service = ProjectService(request.app.state.settings.database_path)
     if project_id is None:
-        context = {"projects": service.list()}
+        context = service.overview()
         page = "projects"
     else:
         context = service.detail(project_id, number)
         page = "issue" if number is not None else "project"
-    context.update(csrf=request.app.state.csrf, values=data or {}, errors=errors or {})
+    context.update(partial=is_partial(request), page=page,
+                   csrf=request.app.state.csrf, values=data or {}, errors=errors or {})
     return templates.TemplateResponse(request=request, name=f"pages/{page}.html",
                                       context=context, status_code=status,
-                                      headers={"Cache-Control": "no-store"})
+                                      headers={"Cache-Control": "no-store", "Vary": "HX-Request"})
+
+
+def created(request: Request, project_id: int, number: int | None = None):
+    url = f"/projects/{project_id}"
+    if number is not None:
+        url += f"/issues/{number}"
+    if not is_partial(request):
+        return RedirectResponse(url, status_code=303)
+    response = render(request, project_id, number)
+    response.headers["HX-Push-Url"] = url
+    return response
 
 
 def field_errors(exc: ValidationError) -> dict:
@@ -112,7 +98,7 @@ def create_project(request: Request, data: FormData):
         result = ProjectService(request.app.state.settings.database_path).create(command)
     except DuplicateKey:
         return render(request, data=data, errors={"key": "Этот ключ уже занят."}, status=409)
-    return RedirectResponse(f"/projects/{result.id}", status_code=303)
+    return created(request, result.id)
 
 
 @router.post("/projects/{project_id}/issues")
@@ -123,4 +109,4 @@ def create_issue(request: Request, project_id: str, data: FormData):
     except ValidationError as exc:
         return render(request, pid, data=data, errors=field_errors(exc), status=422)
     result = IssueService(request.app.state.settings.database_path).create(pid, command)
-    return RedirectResponse(f"/projects/{pid}/issues/{result.number}", status_code=303)
+    return created(request, pid, result.number)

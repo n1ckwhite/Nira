@@ -151,3 +151,56 @@ async def test_parallel_creations_get_distinct_numbers(web):
     assert {result.headers["location"] for result in results} == {
         f"/projects/1/issues/{n}" for n in range(1, 6)
     }
+
+
+HX = {"HX-Request": "true", "Origin": "http://127.0.0.1:8000"}
+
+
+async def test_local_shell_and_negotiated_navigation(web):
+    browser, token, settings = web
+    full = await browser.get("/projects")
+    assert "HX-Request" in full.headers["vary"]
+    assert 'src="/static/vendor/htmx/htmx.min.js"' in full.text
+    for asset in ["htmx.min.js", "LICENSE"]:
+        assert (await browser.get("/static/vendor/htmx/" + asset)).is_success
+    assert "Zero-Clause BSD" in (await browser.get("/static/vendor/htmx/LICENSE")).text
+    fragment = await browser.get("/projects", headers=HX)
+    assert "HX-Request" in fragment.headers["vary"]
+    assert "<html" not in fragment.text and "<form" in fragment.text
+    assert 'hx-post="/projects"' in fragment.text
+    assert 'action="/projects"' in fragment.text
+    assert 'href="/projects/1"' not in fragment.text
+
+
+async def test_htmx_success_and_visible_errors(web):
+    browser, token, settings = web
+    data = {**token, **PROJECT}
+    created = await browser.post("/projects", data=data, headers=HX)
+    assert created.status_code == 200 and created.headers["hx-push-url"] == "/projects/1"
+    assert "<html" not in created.text and "Создать задачу" in created.text
+    duplicate = await browser.post("/projects", data=data, headers=HX)
+    assert duplicate.status_code == 409 and "уже занят" in duplicate.text
+    assert 'value="План"' in duplicate.text and "hx-push-url" not in duplicate.headers
+    url = "/projects/1/issues"
+    invalid = await browser.post(url, data={**token, **ISSUE, "type": "!"}, headers=HX)
+    assert invalid.status_code == 422 and 'role="alert"' in invalid.text
+    assert "&lt;script&gt;" in invalid.text and "<html" not in invalid.text
+    result = await browser.post(url, data={**token, **ISSUE}, headers=HX)
+    assert result.headers["hx-push-url"] == url + "/1"
+    assert "PM-1" in result.text and 'href="/projects/1"' in result.text
+    with connect(settings.database_path) as db:
+        day = db.execute("SELECT virtual_date FROM workspaces").fetchone()[0]
+        assert day in result.text
+
+
+async def test_htmx_cannot_bypass_form_protection(web):
+    browser, token, settings = web
+    for headers, extra in [(HX, {"csrf": "wrong"}), ({**HX, "Origin": "null"}, token),
+                           ({**HX, "Origin": "http://127.0.0.1:9000"}, token)]:
+        result = await browser.post("/projects", data={**PROJECT, **extra}, headers=headers)
+        assert result.status_code == 403 and 'role="alert"' in result.text
+        assert result.headers["hx-retarget"] == "#feedback"
+        assert token["csrf"] not in result.text
+    assert (await browser.get("/projects", headers={**HX, "Host": "invalid.example"})).status_code == 400
+    with connect(settings.database_path) as db:
+        assert not db.execute("SELECT id FROM projects").fetchall()

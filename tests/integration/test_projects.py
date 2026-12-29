@@ -1008,3 +1008,91 @@ async def test_flow_queue_classes_and_capacity_without_sprint(web, method):
             start, target=target, expected_version=version))).status_code == 303
     assert "Взять PM-2" in (await browser.get(BOARD)).text
     assert (await browser.post(base + "/2/move", data=start)).status_code == 303
+
+
+@pytest.mark.parametrize("method", ["Waterfall", "Hybrid"])
+async def test_phase_plan_and_change_control(web, method):
+    browser, token, settings = web
+    for key in ("A", "B"):
+        await browser.post("/projects", data={**PROJECT, **token, "key": key, "methodology": method})
+    url = "/projects/1/phases"
+    assert url in (await browser.get("/projects/1")).text
+    assert (await browser.post(url + "/baseline", data={"expected_version": 1})).status_code == 403
+
+    async def submit(action, version, status=200, **fields):
+        response = await browser.post(url + "/" + action, headers=HX, data={
+            **token, "expected_version": version, **fields})
+        assert response.status_code == status and "<html" not in response.text
+        return response.text
+
+    phase = dict(name="Анализ", milestone="ТЗ", criteria="Подпись заказчика", due="2099-01-10")
+    gate = dict(position=1, evidence="Акт <1>")
+    await submit("baseline", 1, 422)
+    await submit("add", 1, 422, **dict(phase, due="2099-02-30"))
+    await submit("add", 1, **phase)
+    await submit("gate", 2, 422, **gate)
+    await submit("add", 2, 422, **dict(phase, due="2099-01-09"))
+    await submit("add", 2, **dict(phase, name="Выпуск", due="2099-01-20"))
+    await submit("baseline", 2, 409)
+    await submit("baseline", 3)
+    await submit("add", 4, 422, **phase)
+    await submit("baseline", 4, 422)
+    await submit("remove", 4, 422, position=2)
+    await submit("gate", 4, 422, position=1, evidence="  ")
+    await submit("gate", 4, 422, position=2, evidence="Акт")
+    change = dict(position=1, reason="Новые условия", due="2099-01-12")
+    await submit("request", 4, 422, **dict(change, due="2099-01-21"))
+    await submit("request", 4, **change)
+    await submit("gate", 5, 422, **gate)
+    await submit("request", 5, 422, **change)
+    rejected = await submit("reject", 5, position=1)
+    assert "План 2099-01-10" in rejected
+    await submit("request", 6, **change)
+    await submit("approve", 7, position=1)
+    await submit("gate", 8, **gate)
+    await submit("request", 9, 422, **change)
+    await submit("gate", 9, position=2, evidence="Проверено")
+    async with client(settings) as restarted:
+        page = (await restarted.get(url)).text
+        assert "Все фазы приняты" in page and "Акт &lt;1&gt;" in page
+        assert "Базовый срок 2099-01-10" in page and "План 2099-01-12" in page
+        assert "Отклонена" in page and "Одобрена" in page
+        assert "Анализ" not in (await restarted.get("/projects/2/phases")).text
+
+
+async def test_phase_scope_and_atomicity(web):
+    browser, token, settings = web
+    await browser.post("/projects", data={**token, **PROJECT})
+    await browser.post("/projects", data={**token, **PROJECT, "key": "ALT", "methodology": "Hybrid"})
+    data = dict(token, expected_version=1, name="Фаза", milestone="Итог", criteria="Акт", due="2099-01-01")
+    assert (await browser.post("/projects/1/phases/add", data=data)).status_code == 404
+    with connect(settings.database_path) as db:
+        db.execute("""CREATE TRIGGER fail_phase BEFORE INSERT ON domain_events
+                      BEGIN SELECT RAISE(ABORT, 'audit'); END""")
+    with pytest.raises(sqlite3.IntegrityError):
+        await browser.post("/projects/2/phases/add", data=data)
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT COUNT(*) FROM project_phases").fetchone() == (0,)
+
+
+async def test_phase_draft_and_neighbor_deadlines(web):
+    browser, token, _ = web
+    await browser.post("/projects", data={**PROJECT, **token, "methodology": "Waterfall"})
+    url = "/projects/1/phases/"
+
+    async def send(action, version, **fields):
+        result = await browser.post(url + action, data={**token, "expected_version": version, **fields})
+        return result.status_code
+
+    phase = dict(name="Анализ", milestone="ТЗ", criteria="Подпись", due="2099-01-10")
+    assert await send("add", 1, **phase) == 303
+    assert await send("remove", 2, position=1) == 303
+    assert await send("baseline", 3) == 422
+    assert await send("add", 3, **phase) == 303
+    assert await send("add", 4, **dict(phase, name="Выпуск", due="2099-01-20")) == 303
+    assert await send("baseline", 5) == 303
+    assert await send("request", 6, position=1, due="2099-01-18", reason="Согласование") == 303
+    assert await send("request", 7, position=2, due="2099-01-15", reason="Ранний выпуск") == 303
+    assert await send("approve", 8, position=2) == 303
+    assert await send("approve", 9, position=1) == 422
+    assert await send("reject", 9, position=1) == 303

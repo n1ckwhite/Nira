@@ -349,3 +349,42 @@ def vote(db: Connection, issue: dict, latest: dict, card: int, seats: int | None
 def agreement(db: Connection, issue: dict, rid: int, sp: int):
     event = audit(db, issue["project_id"], "poker.agreed", {"round": rid, "sp": sp}, issue["id"])
     db.execute("UPDATE poker_rounds SET agreement=?,sp=? WHERE id=?", (event, sp, rid))
+
+
+def phase_plan(db: Connection, pid: int) -> dict:
+    plan = db.execute("SELECT version, approved_on FROM phase_plans WHERE project_id=?", (pid,)).fetchone()
+    phases = [dict(row, changes=[], pending=None) for row in db.execute(
+        "SELECT * FROM project_phases WHERE project_id=? ORDER BY position", (pid,))]
+    for change in db.execute("SELECT * FROM phase_changes WHERE project_id=? ORDER BY id DESC", (pid,)):
+        phase = phases[change["position"] - 1]
+        phase["changes"].append(dict(change))
+        if not change["decision"]:
+            phase["pending"] = dict(change)
+    return {"version": plan["version"] if plan else 1, "approved_on": plan and plan["approved_on"],
+            "phases": phases}
+
+
+def save_phase_action(db: Connection, pid: int, action: str, values: dict, day: str) -> None:
+    params = values | {"pid": pid, "day": day, "action": action}
+    db.execute("""INSERT INTO phase_plans(project_id, version) VALUES (?, 2)
+                  ON CONFLICT(project_id) DO UPDATE SET version=version+1""", (pid,))
+    if action == "add":
+        db.execute("""INSERT INTO project_phases(project_id,position,name,milestone,criteria,original_due,due)
+                      VALUES (:pid,:position,:name,:milestone,:criteria,:due,:due)""", params)
+    elif action == "remove":
+        db.execute("DELETE FROM project_phases WHERE project_id=:pid AND position=:position", params)
+    elif action == "baseline":
+        db.execute("UPDATE phase_plans SET approved_on=:day WHERE project_id=:pid", params)
+    elif action == "gate":
+        db.execute("""UPDATE project_phases SET accepted_on=:day,evidence=:evidence
+                      WHERE project_id=:pid AND position=:position""", params)
+    elif action == "request":
+        db.execute("""INSERT INTO phase_changes(project_id,position,requested_on,reason,previous_due,due)
+                      VALUES (:pid,:position,:day,:reason,:previous_due,:due)""", params)
+    elif action in ("approve", "reject"):
+        db.execute("""UPDATE phase_changes SET decision=:action,decided_on=:day
+                      WHERE project_id=:pid AND id=:change_id AND decision IS NULL""", params)
+        if action == "approve":
+            db.execute("""UPDATE project_phases SET due=:due
+                          WHERE project_id=:pid AND position=:position""", params)
+    audit(db, pid, "phase." + action, values)

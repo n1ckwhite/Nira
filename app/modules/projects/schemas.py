@@ -220,3 +220,36 @@ class PokerCard(Versioned):
         if value not in CARDS:
             raise ValueError("Invalid card")
         return value
+
+
+class PhaseDeadline(Versioned):
+    due: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+    @field_validator("due")
+    @classmethod
+    def calendar_day(cls, value):
+        date.fromisoformat(value)
+        return value
+
+
+class PhaseDraft(PhaseDeadline):
+    name: str = Field(min_length=1, max_length=120)
+    milestone: str = Field(min_length=1, max_length=200)
+    criteria: str = Field(min_length=1, max_length=1000)
+
+
+class PhaseTarget(Versioned):
+    position: int = Field(gt=0, le=2**63 - 1)
+
+    @field_validator("position", mode="before")
+    @classmethod
+    def phase_number(cls, value):
+        return cls.positive_integer(value)
+
+
+class PhaseGate(PhaseTarget):
+    evidence: str = Field(min_length=1, max_length=1000)
+
+
+class PhaseChange(PhaseTarget, PhaseDeadline):
+    reason: str = Field(min_length=1, max_length=1000)

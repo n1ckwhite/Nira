@@ -1,0 +1,81 @@
+{% extends "layouts/base.html" %}
+{% from "components/form.html" import field with context %}
+{% set base = '/projects/' ~ project.id ~ '/phases/' %}
+{% block title %}Фазы и вехи{% endblock %}
+{% macro command(action, label, position=none, secondary=false) %}
+<form method="post" class="sprint-action" action="{{ base ~ action }}" hx-post="{{ base ~ action }}" hx-disabled-elt="find button">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="expected_version" value="{{ version }}">
+  {% if position %}<input type="hidden" name="position" value="{{ position }}">{% endif %}
+  {% if caller is defined %}{{ caller() }}{% endif %}
+  <button{% if secondary %} class="secondary"{% endif %}>{{ label }}</button>
+</form>
+{% endmacro %}
+{% block content %}
+<h1>Фазы и вехи · {{ project.key }}</h1>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if approved_on %}
+<p>Базовый план утверждён {{ approved_on }} · {{ 'Текущая фаза №' ~ current if current else 'Все фазы приняты' }}</p>
+{% else %}
+<p>Черновик · Добавьте фазы в порядке выполнения. После утверждения сроки можно изменить только через заявку.</p>
+{% endif %}
+<div class="columns">
+  <div>
+    {% for p in phases %}
+    {% set pos = p.position %}
+    {% set retry = values.get('position', 0)|int == pos %}
+    <section class="sprint">
+      <h2>{{ pos }}. {{ p.name }}</h2>
+      <p>Веха · {{ p.milestone }}</p>
+      <p>План {{ p.due }}{% if approved_on %} · Базовый срок {{ p.original_due }}{% endif %}</p>
+      <p class="description">Критерий приёмки · {{ p.criteria }}</p>
+      {% if p.accepted_on %}
+      <p class="description">Принята {{ p.accepted_on }} · {{ p.evidence }}</p>
+      {% elif not approved_on %}
+        {% if loop.last %}{{ command('remove', 'Убрать последнюю фазу', pos, true) }}{% endif %}
+      {% elif p.pending %}
+      <p class="description">Запрошен перенос на {{ p.pending.due }} · {{ p.pending.reason }}</p>
+      <div class="columns">
+        {{ command('approve', 'Одобрить перенос', pos) }}
+        {{ command('reject', 'Отклонить', pos, true) }}
+      </div>
+      {% else %}
+        {% if pos == current %}
+          {% call command('gate', 'Принять фазу', pos) %}
+          <label>Подтверждение выполнения критерия<textarea name="evidence" required maxlength="1000">{{ values.evidence if retry else '' }}</textarea></label>
+          {% endcall %}
+        {% else %}<p>Ожидает приёмки предыдущей фазы</p>{% endif %}
+        <details{% if retry and values.reason is defined %} open{% endif %}>
+          <summary>Запросить перенос вехи</summary>
+          {% call command('request', 'Отправить заявку', pos) %}
+          <label>Новый срок<input type="date" name="due" min="{{ virtual_date }}" value="{{ values.due if retry else '' }}" required></label>
+          <label>Обоснование<textarea name="reason" maxlength="1000" required>{{ values.reason if retry else '' }}</textarea></label>
+          {% endcall %}
+        </details>
+      {% endif %}
+    </section>
+    {% else %}<p>В плане пока нет фаз.</p>{% endfor %}
+  </div>
+  <section class="sprint">
+    {% if not approved_on %}
+    <h2>Новая фаза</h2>
+    {% call command('add', 'Добавить фазу') %}
+      {{ field('name', 'Название фазы', 120) }}
+      {{ field('milestone', 'Завершающая веха', 200) }}
+      <label>Срок вехи<input type="date" name="due" min="{{ virtual_date }}" value="{{ values.due }}" required></label>
+      <label>Критерий приёмки<textarea name="criteria" maxlength="1000" required>{{ values.criteria }}</textarea></label>
+    {% endcall %}
+    {% if phases %}{{ command('baseline', 'Утвердить базовый план') }}{% endif %}
+    {% else %}
+    <h2>История заявок</h2>
+    {% for p in phases if p.changes %}
+    <h3>{{ p.name }}</h3>
+    {% for c in p.changes %}
+    <p class="description">{{ c.requested_on }} · {{ c.previous_due }} → {{ c.due }} · {{ c.reason }}</p>
+    <p>{{ {'approve':'Одобрена', 'reject':'Отклонена', none:'На рассмотрении'}[c.decision] }} {{ c.decided_on or '' }}</p>
+    {% endfor %}
+    {% else %}<p>Заявок на перенос пока нет.</p>{% endfor %}
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

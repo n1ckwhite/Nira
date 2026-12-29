@@ -33,6 +33,9 @@
         {% if project.methodology in ('Scrum', 'Scrumban') %}
         <a href="/projects/{{ project.id }}/sprints"{% if page == 'sprints' %} aria-current="page"{% endif %}>Спринты</a>
         {% endif %}
+        {% if project.methodology in ('Waterfall', 'Hybrid') %}
+        <a href="/projects/{{ project.id }}/phases"{% if page == 'phases' %} aria-current="page"{% endif %}>Фазы и вехи</a>
+        {% endif %}
         {% if page == 'issue' %}
         <a href="/projects/{{ project.id }}/issues/{{ issue.number }}" aria-current="page">{{ self.title() }}</a>
         {% endif %}
@@ -46,7 +49,7 @@
         <nav aria-label="Путь" class="crumbs">
           {% if project %}
           <a href="/projects">Проекты</a> /
-          {% if page in ('issue', 'backlog', 'board', 'sprints') %}
+          {% if page in ('issue', 'backlog', 'board', 'sprints', 'phases') %}
           <a href="/projects/{{ project.id }}">{{ project.name }}</a> /
           {% endif %}
           {% endif %}

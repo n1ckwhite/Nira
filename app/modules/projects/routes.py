@@ -16,7 +16,7 @@ from .schemas import (
     SprintPlan, Versioned, WipLimit,
 )
 from .service import (
-    CommentConflict, DuplicateKey, InvalidMove, IssueService, MissingConfirmation, NotFound, ProjectService, PullConflict,
+    CommentConflict, DuplicateKey, InvalidMove, IssueService, MissingConfirmation, NotFound, PhaseService, ProjectService, PullConflict,
     ScrumService, SprintService, StaleVersion, WipFull,
 )
 
@@ -414,3 +414,33 @@ def poker_action(request: Request, project_id: str, number: str, action: str, da
     if is_partial(request):
         return poker_page(request, pid, num)
     return RedirectResponse(f"/projects/{pid}/issues/{num}/poker", status_code=303)
+
+
+def phase_page(request, pid, status=200, error=None, values=None):
+    context = PhaseService(request.app.state.settings.database_path).planning(pid)
+    context.update(partial=is_partial(request), page="phases", csrf=request.app.state.csrf,
+                   error=error, values=values or {}, errors={})
+    return templates.TemplateResponse(request=request, name="pages/phases.html", context=context,
+                                      status_code=status, headers={"Cache-Control": "no-store", "Vary": "HX-Request"})
+
+
+@router.get("/projects/{project_id}/phases", response_class=HTMLResponse)
+def phases(request: Request, project_id: str):
+    return phase_page(request, identifier(project_id))
+
+
+@router.post("/projects/{project_id}/phases/{action}")
+def phase_command(request: Request, project_id: str, action: str, data: FormData):
+    pid = identifier(project_id)
+    try:
+        PhaseService(request.app.state.settings.database_path).apply(pid, action, data)
+    except StaleVersion:
+        return phase_page(request, pid, 409, "План изменился. Проверьте актуальные сроки и решения.")
+    except ValidationError:
+        return phase_page(request, pid, 422, "Проверьте обязательные поля, длину текста и дату.", data)
+    except InvalidMove:
+        return phase_page(request, pid, 422, "Проверьте этап согласования и порядок фаз. Новый срок должен "
+                          "отличаться от текущего, быть не раньше виртуальной даты и учитывать соседние вехи.", data)
+    if is_partial(request):
+        return phase_page(request, pid)
+    return RedirectResponse(f"/projects/{pid}/phases", status_code=303)

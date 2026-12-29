@@ -1,5 +1,10 @@
 # Development status — architecture kit v1.4
 
+## F3 in progress (2026-12-29, NIRA-019)
+
+- Migration 012 adds sequential Waterfall/Hybrid phases, milestone deadlines, baseline approval, gate evidence and schedule change decisions.
+- make check exited 0 (58 tests + repeated smoke). Temporary 011 upgrade and restore passed. Headless Chrome verified planning on desktop and mobile, including HTMX and reload. Astra and Python 3.10 remain unverified.
+
 ## F3 in progress (2026-12-29, NIRA-018)
 
 - Migration 011 adds service classes. Kanban and Scrumban pull from To Do within project WIP limits without requiring a sprint.

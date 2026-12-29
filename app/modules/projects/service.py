@@ -9,7 +9,7 @@ from app.db.uow import unit_of_work
 from . import repository as repo
 from .schemas import (
     BacklogEdit, BoardMove, IssueComment, IssueCreate, IssueDetails, IssueMove, PokerCard,
-    ProjectCreate, ScrumRules, SprintMember, SprintPlan, Versioned, WipLimit,
+    PhaseChange, PhaseDraft, PhaseGate, PhaseTarget, ProjectCreate, ScrumRules, SprintMember, SprintPlan, Versioned, WipLimit,
 )
 
 
@@ -507,3 +507,85 @@ class ScrumService:
                 if continuing != (data.seats is None):
                     raise InvalidMove
                 repo.vote(db, issue, latest, data.card, data.seats)
+
+
+@dataclass
+class PhaseService:
+    path: Path
+
+    @staticmethod
+    def _plan(db, pid: int) -> dict:
+        db.row_factory = Row
+        projects = repo.projects(db, pid)
+        if not projects or projects[0]["methodology"] not in ("Waterfall", "Hybrid"):
+            raise NotFound
+        plan = repo.phase_plan(db, pid)
+        current = next((p["position"] for p in plan["phases"] if not p["accepted_on"]), None)
+        return plan | {"project": projects[0], "virtual_date": repo.virtual_date(db), "current": current}
+
+    def planning(self, pid: int) -> dict:
+        if not self.path.is_file():
+            raise NotFound
+        with connect(self.path) as db:
+            db.execute("BEGIN")
+            return self._plan(db, pid)
+
+    def apply(self, pid: int, action: str, data: dict) -> None:
+        schema = {"add": PhaseDraft, "remove": PhaseTarget, "baseline": Versioned,
+                  "gate": PhaseGate, "request": PhaseChange, "approve": PhaseTarget,
+                  "reject": PhaseTarget}.get(action)
+        if not schema or not self.path.is_file():
+            raise NotFound
+        command = schema.model_validate(data)
+        with unit_of_work(self.path) as db:
+            plan = self._plan(db, pid)
+            if command.expected_version != plan["version"]:
+                raise StaleVersion
+            values = command.model_dump(exclude={"expected_version"})
+            self._validate(plan, action, values)
+            values["version"] = plan["version"] + 1
+            repo.save_phase_action(db, pid, action, values, plan["virtual_date"])
+
+    @staticmethod
+    def _validate(plan: dict, action: str, values: dict) -> None:
+        phases, day = plan["phases"], plan["virtual_date"]
+        if action in ("add", "remove", "baseline"):
+            if plan["approved_on"]:
+                raise InvalidMove
+            if action == "add":
+                if values["due"] < day or (phases and values["due"] < phases[-1]["due"]):
+                    raise InvalidMove
+                values["position"] = len(phases) + 1
+            elif action == "remove":
+                if values["position"] != len(phases):
+                    raise InvalidMove
+            elif not phases or phases[0]["due"] < day:
+                raise InvalidMove
+            return
+
+        pos = values["position"]
+        if not plan["approved_on"] or pos > len(phases):
+            raise InvalidMove
+        phase = phases[pos - 1]
+        if phase["accepted_on"]:
+            raise InvalidMove
+        pending = phase["pending"]
+        if action == "gate":
+            if pending or pos != plan["current"]:
+                raise InvalidMove
+        elif action == "reject":
+            if not pending:
+                raise InvalidMove
+            values["change_id"] = pending["id"]
+        else:
+            if action == "approve":
+                if not pending:
+                    raise InvalidMove
+                values.update(change_id=pending["id"], due=pending["due"])
+            elif pending:
+                raise InvalidMove
+            due = values["due"]
+            if (due == phase["due"] or due < day or (pos > 1 and due < phases[pos - 2]["due"])
+                    or (pos < len(phases) and due > phases[pos]["due"])):
+                raise InvalidMove
+            values["previous_due"] = phase["due"]

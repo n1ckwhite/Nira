@@ -244,6 +244,8 @@ async def test_workflow_restart_reopen_and_conflict(workflow):
         events = db.execute("SELECT payload FROM domain_events WHERE issue_id=1 ORDER BY id").fetchall()
         assert len(events) == 7
         assert json.loads(events[-1][0])["from"] == "done"
+        assert db.execute("""SELECT old_status, new_status FROM issue_status_history
+                             WHERE issue_id=1 AND sequence=7""").fetchone() == ("done", "in_progress")
 
 
 async def test_blocker_separate_from_state_and_cancel_terminal(workflow):
@@ -291,3 +293,45 @@ async def test_move_uses_project_workflow_and_csrf(web, workflow):
     assert result.status_code == 303
     assert ">To Do<" in (await browser.get(result.headers["location"])).text
     assert ">Backlog<" in (await browser.get(url)).text
+
+
+async def test_issue_history_sequence_date_and_restart(workflow):
+    submit, url, settings = workflow
+    with connect(settings.database_path) as db:
+        db.execute("UPDATE workspaces SET virtual_date='2031-02-03'")
+    await submit("block", 1, reason="<wait>")
+    await submit("todo", 2, 422)
+    await submit("unblock", 2)
+    await submit("todo", 3)
+    await submit("block", 4, reason="pending")
+    await submit("cancelled", 4, 409)
+    page = await submit("cancelled", 5)
+    assert "История изменений" in page and "&lt;wait&gt;" in page and "<wait>" not in page
+    async with client(settings) as restarted:
+        history = (await restarted.get(url)).text
+        assert "2031-02-03" in history and "&lt;wait&gt;" in history
+        assert history.index("№6") < history.index("№2")
+    with connect(settings.database_path) as db:
+        assert db.execute("""SELECT sequence, old_status, new_status FROM issue_status_history
+                             WHERE issue_id=1 ORDER BY sequence""").fetchall() == [
+            (1, None, "backlog"), (4, "backlog", "todo"), (6, "todo", "cancelled")]
+        assert db.execute("""SELECT h.sequence, h.old_reason, h.new_reason FROM issue_change_history h
+                             JOIN domain_events e ON e.id=h.event_id AND e.issue_id=h.issue_id
+                             WHERE h.virtual_date=e.virtual_date AND h.virtual_date='2031-02-03'
+                             ORDER BY e.id""").fetchall() == [
+            (2, None, "<wait>"), (3, "<wait>", None), (4, None, None),
+            (5, None, "pending"), (6, "pending", None)]
+
+
+async def test_status_history_failure_rolls_back_cancellation(workflow):
+    submit, _, settings = workflow
+    await submit("block", 1, reason="waiting")
+    with connect(settings.database_path) as db:
+        db.execute("""CREATE TRIGGER reject_status BEFORE INSERT ON issue_status_history
+                      BEGIN SELECT RAISE(ABORT, 'history failed'); END""")
+        with pytest.raises(sqlite3.IntegrityError, match="history failed"):
+            await submit("cancelled", 2)
+        assert db.execute("SELECT version FROM issues").fetchone() == (2,)
+        assert db.execute("SELECT resolved_date FROM issue_blockers").fetchone() == (None,)
+        assert db.execute("SELECT count(*) FROM domain_events WHERE issue_id=1").fetchone() == (2,)
+        assert db.execute("SELECT count(*) FROM issue_change_history").fetchone() == (2,)

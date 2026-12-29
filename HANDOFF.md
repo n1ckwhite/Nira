@@ -1,7 +1,7 @@
 # Latest checkpoint
 
-- 2026-12-29 · task/NIRA-008 from task/NIRA-007 (9239f91), local only, no push.
-- NIRA-008 DONE. app/modules/projects, app/templates/pages/issue.html, migrations/002_issue_blockers.sql. Run migrate before using an existing F1 database.
-- Project transitions govern moves and reopen. One open blocker preserves status and allows only unblock or permitted cancellation, which resolves it. Cancelled is terminal. Domain events record changes atomically.
-- make check exited 0 (26 tests + repeated smoke). Chromium HTMX check exited 0. Temporary databases only. Astra and Python 3.10 unverified.
-- No local blocker. Next NIRA-009, status and change history linked to events in the same transaction.
+- 2026-12-29 · task/NIRA-009 from task/NIRA-008 (26b752a), local only, no push.
+- NIRA-009 DONE. migrations/003_issue_history.sql, app/modules/projects, app/templates/pages/issue.html. Run make migrate before using an existing database. SQLite json_extract required.
+- Workflow events populate change history in the same transaction. Status history includes creation and actual transitions. Sequence is the issue version. Extend the event projection for future issue mutations.
+- make check exited 0 (29 tests + repeated smoke). Upgrade, rollback and restart covered. Headless Chrome rendered temporary HTML in light desktop and dark mobile layouts. Temporary databases only. Astra and Python 3.10 unverified.
+- No local blocker. Next NIRA-010, Product Backlog and rank.

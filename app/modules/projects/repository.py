@@ -113,3 +113,18 @@ def apply_move(db: Connection, project_id: int, issue: dict, state_id: int,
                       WHERE project_id=? AND issue_id=? AND resolved_date IS NULL""",
                    (day, project_id, issue["id"]))
     return True
+
+
+def issue_history(db: Connection, issue_id: int, as_of_day: str) -> list[dict]:
+    return [dict(row) for row in db.execute("""
+        SELECT h.sequence, h.virtual_date, h.old_reason, h.new_reason,
+               COALESCE(prev.name, h.old_status) AS old_status,
+               COALESCE(curr.name, h.new_status) AS new_status
+        FROM issue_change_history h
+        JOIN issues i ON i.id=h.issue_id
+        JOIN projects p ON p.id=i.project_id
+        LEFT JOIN workflow_states prev ON prev.workflow_id=i.workflow_id AND prev.code=h.old_status
+        LEFT JOIN workflow_states curr ON curr.workflow_id=i.workflow_id AND curr.code=h.new_status
+        WHERE p.workspace_id=? AND h.issue_id=? AND h.virtual_date<=?
+        ORDER BY h.sequence DESC
+    """, (WORKSPACE, issue_id, as_of_day))]

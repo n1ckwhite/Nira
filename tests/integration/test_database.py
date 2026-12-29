@@ -155,3 +155,29 @@ def test_blocker_upgrade_preserves_existing_issue(db):
     assert (issue["title"], issue["version"], issue["reason"]) == ("Тест", 1, None)
     with connect(db) as conn:
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_history_upgrade_with_interleaved_issues(db, baseline):
+    from app.modules.projects.schemas import IssueCreate, IssueMove, ProjectCreate
+    from app.modules.projects.service import IssueService, ProjectService
+
+    shutil.copy(MIGRATIONS / "002_issue_blockers.sql", baseline)
+    migrate(db, baseline)
+    project = ProjectService(db).create(ProjectCreate(key="PM", name="Проект", methodology="Scrum"))
+    service = IssueService(db)
+    data = IssueCreate(title="Тест", type="Task", priority="Low")
+    service.create(project.id, data)
+    service.move(project.id, 1, IssueMove(target="block", expected_version=1, reason="wait"))
+    service.create(project.id, data)
+    service.move(project.id, 1, IssueMove(target="unblock", expected_version=2))
+    migrate(db)
+    migrate(db)
+    move = service.move(project.id, 1, IssueMove(target="todo", expected_version=3))
+    with connect(db) as conn:
+        assert conn.execute("""SELECT issue_id, sequence, old_reason, new_reason
+                               FROM issue_change_history ORDER BY event_id""").fetchall() == [
+            (1, 1, None, None), (1, 2, None, "wait"), (2, 1, None, None),
+            (1, 3, "wait", None), (1, 4, None, None)]
+        assert conn.execute("SELECT new_status FROM issue_status_history WHERE event_id=?",
+                            (move.event_id,)).fetchone() == ("todo",)
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []

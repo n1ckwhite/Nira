@@ -82,13 +82,17 @@ class ProjectService:
             projects = repo.projects(db, project_id)
             if not projects:
                 raise NotFound
+            day = repo.virtual_date(db)
+            if day is None:
+                raise RuntimeError("Missing virtual date")
             issues = repo.issues(db, project_id, number)
             if number is not None and not issues:
                 raise NotFound
             if number is not None:
                 issue = issues[0]
                 issue["moves"] = available_moves(issue, repo.transitions(db, issue["state_id"]))
-            return {"project": projects[0], "issues": issues, "virtual_date": repo.virtual_date(db)}
+                issue["history"] = repo.issue_history(db, issue["id"], day)
+            return {"project": projects[0], "issues": issues, "virtual_date": day}
 
 
 @dataclass

@@ -39,4 +39,18 @@
   </form>
   {% endif %}
 </div>
+<section>
+  <h2>История изменений</h2>
+  {% for change in issue.history %}
+  <p><time datetime="{{ change.virtual_date }}">{{ change.virtual_date }}</time> · №{{ change.sequence }} ·
+    {% if not change.old_status %}Задача создана · {{ change.new_status }}
+    {% elif change.old_status != change.new_status %}{{ change.old_status }} → {{ change.new_status }}{% if change.old_reason %} ·{% endif %}
+    {% endif %}
+    {% if change.new_reason %}Блокировка · {{ change.new_reason }}
+    {% elif change.old_reason %}Снята блокировка · {{ change.old_reason }}{% endif %}
+  </p>
+  {% else %}
+  <p>Пока нет изменений.</p>
+  {% endfor %}
+</section>
 {% endblock %}

@@ -1,5 +1,10 @@
 # Development status — architecture kit v1.4
 
+## F2 in progress (2026-12-29, NIRA-009)
+
+- Migration 003 rebuilds issue history from existing workflow events and records new changes atomically. Issue cards show the latest changes first.
+- make check exited 0 with 29 tests and repeated restart smoke. Checked rendered cards in headless Chrome with light desktop and dark mobile layouts. SQLite JSON functions required by migration 003. Astra remains unverified.
+
 ## F2 started locally (2026-12-29, NIRA-008)
 
 - Issue page supports versioned project workflow moves, reopen, cancel and one active blocker. Migration 002 adds blocker intervals. Changes and domain events share a transaction.

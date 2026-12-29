@@ -1,6 +1,7 @@
 # Changelog — architecture kit
 
 ## v1.4 — 2026-12-29
+- Approve NIRA Design System v1.0 in existing docs/UI.md: Jira functionality + Linear restraint, fixed light/dark tokens, shared shell, components and five page patterns. Align web-ui skill and agent rules. No new files or UI dependencies; CSS implementation remains in Foundation.
 - Add nine short agent commands to AGENTS.md; default one command, one task/action, read-only review/status, test without code edits, explicit stop.
 - Reduce PROMPT.md to START; align startup/resume/checkpoint documentation.
 - Preserve minimal-context rules, all files, skills, tasks, dependencies and runtime architecture. Actual token/cost savings not measured.

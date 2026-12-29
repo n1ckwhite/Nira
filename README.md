@@ -14,6 +14,7 @@
 - [PROJECT_MAP.md](PROJECT_MAP.md) / [CONTRACTS.md](CONTRACTS.md) — карта и контракты.
 - [docs/DEV_COMMANDS.md](docs/DEV_COMMANDS.md) — планируемые команды.
 - [docs/CODE_NAVIGATION.md](docs/CODE_NAVIGATION.md) — точечный поиск и выборочная загрузка 17 skills.
+- [docs/UI.md](docs/UI.md) — утверждённая дизайн-система NIRA v1.0 (Jira + Linear).
 - [CHANGELOG.md](CHANGELOG.md) — изменения комплекта.
 
 Команды агенту: `START`, `RESUME`, `NEXT`, `TASK NIRA-XXX`, `FIX описание`, `REVIEW`, `TEST`, `STATUS`, `STOP`. Правила в AGENTS.md. Первая задача: NIRA-001. Проверка целевого окружения и запуск приложения ещё не выполнялись. Не коммитьте .env, локальную БД, персональные данные или ключи.

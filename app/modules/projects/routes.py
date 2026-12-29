@@ -9,6 +9,8 @@ from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
 from app.core.forms import FormData, is_partial
+from app.modules.planning.domain import InvalidPackage
+from app.modules.planning.service import PlanningService
 
 from .schemas import (
     BacklogEdit, BoardMove, CARDS, IssueComment, IssueCreate, IssueDetails, IssueMove,
@@ -475,3 +477,40 @@ def requirement_command(request: Request, project_id: str, action: str, data: Fo
     if is_partial(request):
         return requirements_page(request, pid)
     return RedirectResponse(f"/projects/{pid}/requirements", status_code=303)
+
+
+def wbs_page(request, pid, selected=None, status=200, error=None, values=None):
+    context = PlanningService(request.app.state.settings.database_path).planning(pid, selected)
+    if values and "node_id" in values:
+        retry = next((n for n in context["ordered"] if str(n["id"]) == values["node_id"]), None)
+        if retry:
+            context["current"] = retry
+        else:
+            values = {}
+    context.update(partial=is_partial(request), page="wbs", csrf=request.app.state.csrf,
+                   error=error, values=values or {}, errors={})
+    return templates.TemplateResponse(request=request, name="pages/wbs.html", context=context,
+                                      status_code=status, headers={"Cache-Control": "no-store", "Vary": "HX-Request"})
+
+
+@router.get("/projects/{project_id}/wbs", response_class=HTMLResponse)
+def wbs(request: Request, project_id: str, node: str | None = None):
+    return wbs_page(request, identifier(project_id), identifier(node) if node is not None else None)
+
+
+@router.post("/projects/{project_id}/wbs/{action}")
+def wbs_command(request: Request, project_id: str, action: str, data: FormData):
+    pid = identifier(project_id)
+    try:
+        selected = PlanningService(request.app.state.settings.database_path).apply(pid, action, data)
+    except StaleVersion:
+        return wbs_page(request, pid, status=409, error="План изменился. Проверьте текущую версию.")
+    except (ValidationError, InvalidPackage) as exc:
+        error = str(exc) if isinstance(exc, InvalidPackage) else "Проверьте название и целые значения полей."
+        return wbs_page(request, pid, status=422, error=error, values=dict(data, action=action))
+    url = f"/projects/{pid}/wbs?node={selected}"
+    if is_partial(request):
+        response = wbs_page(request, pid, selected)
+        response.headers["HX-Replace-Url"] = url
+        return response
+    return RedirectResponse(url, status_code=303)

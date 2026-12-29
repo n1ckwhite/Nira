@@ -26,7 +26,7 @@
 | NIRA-018 | F3 | DONE | Kanban/Scrumban policies | NIRA-015 | Pull, WIP, классы сервиса; Kanban работает без sprint. |
 | NIRA-019 | F3 | DONE | Waterfall/Hybrid phases | NIRA-015 | Milestones, baseline, phase gates, change request; без обязательных sprint. |
 | NIRA-020 | F3 | DONE | Requirements и SMART | NIRA-015 | Версии ФТ/НФТ, AC, traceability, approval, цель. |
-| NIRA-021 | F3 | TODO | WBS и оценки | NIRA-020 | Отдельное дерево, no cycles, leaf aggregation, expert/analog/three-point estimates. |
+| NIRA-021 | F3 | DONE | WBS и оценки | NIRA-020 | Отдельное дерево, no cycles, leaf aggregation, expert/analog/three-point estimates. |
 | NIRA-022 | F3 | TODO | Dependencies и CPM | NIRA-021 | DAG, FS, float и critical paths; fixture из METRICS. |
 | NIRA-023 | F3 | TODO | Gantt и baseline | NIRA-022, NIRA-019 | План/факт, зависимости, milestone, критический путь; historical baseline. |
 | NIRA-024 | F4 | TODO | Company, roles и employee profiles | NIRA-023, NIRA-017, NIRA-018 | Роли, характеристики, ставки, project membership, сохранение. |

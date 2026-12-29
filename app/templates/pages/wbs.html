@@ -1,0 +1,115 @@
+{% extends "layouts/base.html" %}
+{% set base = '/projects/' ~ project.id ~ '/wbs' %}
+{% set methods = {'expert': 'Экспертная', 'analog': 'По аналогу', 'pert': 'Трёхточечная · PERT'} %}
+{% block title %}WBS и оценки{% endblock %}
+{% macro command(action, label) %}
+<form method="post" class="sprint-action" action="{{ base }}/{{ action }}" hx-post="{{ base }}/{{ action }}" hx-disabled-elt="find button">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="expected_version" value="{{ project.version }}">
+  {% if action != 'add' %}<input type="hidden" name="node_id" value="{{ current.id }}">{% endif %}
+  {{ caller() }}
+  <button>{{ label }}</button>
+</form>
+{% endmacro %}
+{% macro parent(move=false) %}
+<label>Родительский пакет
+  <select name="parent_id">
+    <option value="">Верхний уровень</option>
+    {% for n in ordered if not move or (n.id != current.id and not n.code.startswith(current.code ~ '.')) %}
+    <option value="{{ n.id }}"{% if (move and n.id == current.parent_id) or (not move and n.id == values.get('parent_id')|int) %} selected{% endif %}>{{ n.code }} · {{ n.title }}</option>
+    {% endfor %}
+  </select>
+</label>
+{% endmacro %}
+{% macro amount(n) %}
+{% if n.leaf and n.missing %}Без оценки{% else %}{{ n.total }} мин{% if n.missing %} · без оценки {{ n.missing }}{% endif %}{% endif %}
+{% endmacro %}
+{% macro numeric(name, label, v, minimum=0, default='') %}
+<label>{{ label }}<input type="number" required min="{{ minimum }}" step="1" name="{{ name }}" value="{{ v.get(name, default) }}"></label>
+{% endmacro %}
+{% block content %}
+<h1>WBS и оценки · {{ project.key }}</h1>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<div class="columns">
+  <div>
+    <section class="sprint">
+      <h2>Структура работ</h2>
+      {% if ordered %}
+      <p><strong>{{ 'Оценено' if missing else 'Итого' }} · {{ total }} мин</strong>{% if missing %} · Без оценки · {{ missing }}{% endif %}</p>
+      <p>В сумму входят только конечные пакеты. Задачи служат для связи и не добавляют минуты.</p>
+      <ol class="wbs-tree">
+      {% for n in ordered %}
+      <li><p><a href="{{ base }}?node={{ n.id }}#package"{% if n.id == current.id %} aria-current="true"{% endif %}>{{ n.code }} · {{ n.title }}</a> · {{ amount(n) }}{% if n.id == current.id %} <span class="badge">Выбран</span>{% endif %}</p>
+      {% for i in n.issues %}
+      <p><a href="/projects/{{ project.id }}/issues/{{ i.number }}">{{ project.key }}-{{ i.number }}</a> · {{ i.title }}</p>
+      {% endfor %}
+      {% if not n.leaf %}<ol>
+      {% else %}
+        </li>
+        {% set next_depth = loop.nextitem.code.count('.') if not loop.last else 0 %}
+        {% for _ in range(n.code.count('.') - next_depth) %}</ol></li>{% endfor %}
+      {% endif %}
+      {% endfor %}
+      </ol>
+      {% else %}<p>Нет пакетов. Добавьте работу верхнего уровня, затем разбейте её на части.</p>{% endif %}
+    </section>
+    <section class="sprint">
+      <h2>Новый пакет</h2>
+      {% call command('add', 'Добавить пакет') %}
+      <label>Название<input name="title" maxlength="200" value="{{ values.title }}" required></label>
+      {{ parent() }}
+      {% endcall %}
+    </section>
+  </div>
+  {% if current %}
+  <section class="sprint" id="package">
+    <h2>{{ current.code }} · {{ current.title }}</h2>
+    <p>{{ amount(current) }}{% if current.leaf and current.method %} · {{ methods[current.method] }}{% endif %}</p>
+    {% if current.leaf %}
+    {% for method, label in methods.items() %}
+    {% set v = values if values.action == method else current.inputs if current.method == method else {} %}
+    <details{% if values.action == method or (not values and (current.method or 'expert') == method) %} open{% endif %}>
+      <summary>{{ label }}</summary>
+      {% call command(method, 'Сохранить оценку') %}
+        {% if method == 'expert' %}
+          {{ numeric('minutes','Трудозатраты, мин',v) }}
+        {% elif method == 'analog' %}
+          <label>Работа-аналог<input name="reference" maxlength="200" required value="{{ v.reference }}"></label>
+          {{ numeric('minutes','Фактические затраты аналога, мин',v) }}
+          {{ numeric('percent','Объём относительно аналога, %',v,1,100) }}
+          <small>Минуты аналога × процент / 100. Округление до минуты.</small>
+        {% else %}
+          {{ numeric('optimistic','Оптимистичная, мин',v) }}
+          {{ numeric('likely','Наиболее вероятная, мин',v) }}
+          {{ numeric('pessimistic','Пессимистичная, мин',v) }}
+          <small>(Оптимистичная + 4 × вероятная + пессимистичная) / 6. Округление до минуты.</small>
+        {% endif %}
+      {% endcall %}
+    </details>
+    {% endfor %}
+    {% else %}
+    <p>Сумма дочерних работ.{% if current.method %} Собственная оценка {{ current.result_minutes }} мин снова войдёт в расчёт, если убрать все дочерние работы.{% endif %}</p>
+    {% endif %}
+    <details{% if values.action == 'move' %} open{% endif %}>
+      <summary>Переместить пакет</summary>
+      {% call command('move', 'Переместить') %}{{ parent(true) }}{% endcall %}
+    </details>
+    <details{% if current.issues or values.action in ('link','unlink') %} open{% endif %}>
+      <summary>Связанные задачи · {{ current.issues|length }}</summary>
+      {% for i in current.issues %}
+      {% call command('unlink', 'Отвязать ' ~ project.key ~ '-' ~ i.number) %}
+        <input type="hidden" name="issue_id" value="{{ i.id }}">
+      {% endcall %}
+      {% endfor %}
+      {% if available %}
+      {% call command('link', 'Связать с пакетом') %}
+        <label>Свободная задача<select name="issue_id">
+          {% for i in available %}<option value="{{ i.id }}">{{ project.key }}-{{ i.number }} · {{ i.title }}</option>{% endfor %}
+        </select></label>
+      {% endcall %}
+      {% else %}<p>Нет свободных задач проекта.</p>{% endif %}
+    </details>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

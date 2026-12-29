@@ -1148,3 +1148,77 @@ async def test_smart_goal_atomicity(web):
     assert (await browser.post(url, data=goal)).status_code == 303
     assert (await browser.post(url, data=goal)).status_code == 409
     assert "Ускорить отчёты" in (await browser.get("/projects/1")).text
+
+
+async def test_wbs_leaf_rollup_cycles_and_restart(web):
+    browser, token, settings = web
+    await browser.post("/projects", data={**token, **PROJECT, "methodology": "Kanban"})
+    url = "/projects/1/wbs"
+
+    async def post(action, version, status=200, **fields):
+        response = await browser.post(url + "/" + action, headers={"HX-Request": "true"},
+                                      data={**token, "expected_version": version, **fields})
+        assert response.status_code == status
+        assert "<body" not in response.text
+        if status != 200:
+            assert 'role="alert"' in response.text
+        return response.text
+
+    assert "Нет пакетов" in (await browser.get(url)).text
+    await post("add", 1, title="Поставка", parent_id="")
+    await post("expert", 2, node_id=1, minutes=999)
+    await post("add", 3, title="Тесты", parent_id=1)
+    await post("add", 4, title="Сборка", parent_id=1)
+    await post("add", 5, title="Прогон", parent_id=2)
+    await post("move", 6, 422, node_id=1, parent_id=4)
+    await post("move", 6, 422, node_id=2, parent_id=2)
+    await post("expert", 6, 422, node_id=1, minutes=2)
+    await post("expert", 6, 422, node_id=4, minutes=-1)
+    await post("analog", 6, 422, node_id=3, reference=" ", minutes=51, percent=150)
+    await post("analog", 6, node_id=3, reference="Сборка v1", minutes=51, percent=150)
+    await post("expert", 6, 409, node_id=4, minutes=2)
+    error = await post("pert", 7, 422, node_id=4, optimistic=20, likely=10, pessimistic=60)
+    assert '<h2>1.1.1 · Прогон</h2>' in error and 'name="likely" value="10"' in error
+    page = await post("pert", 7, node_id=4, optimistic=10, likely=20, pessimistic=60)
+    assert "Итого · 102 мин" in page and "1.1.1" in page
+    page = await post("move", 8, node_id=4, parent_id="")
+    assert "Без оценки · 1" in page
+    await post("expert", 9, node_id=2, minutes=0)
+    await post("analog", 10, 422, node_id=2, reference="Сборка", minutes=2**63 - 1, percent=200)
+    assert (await browser.post(url + "/expert", data={"node_id": 2, "minutes": 5})).status_code == 403
+    async with client(settings) as restarted:
+        assert "Итого · 102 мин" in (await restarted.get(url)).text
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT COUNT(*) FROM domain_events WHERE event_type LIKE 'wbs.%'").fetchone()[0] == 9
+
+
+async def test_wbs_project_scope_unique_links_and_rollback(web):
+    browser, token, settings = web
+    url = "/projects/1/wbs"
+    for pid, key in enumerate(("PM", "OTHER"), 1):
+        await browser.post("/projects", data={**token, **PROJECT, "key": key})
+        await browser.post(f"/projects/{pid}/issues", data={**token, **ISSUE})
+        response = await browser.post(f"/projects/{pid}/wbs/add", data={
+            **token, "expected_version": 1, "title": key, "parent_id": ""})
+        assert response.status_code == 303
+    fields = {**token, "expected_version": 2, "node_id": 1}
+    for action, extra in [("move", {"parent_id": 2}), ("link", {"issue_id": 2}),
+                          ("link", {"issue_id": 1, "node_id": 2})]:
+        assert (await browser.post(url + "/" + action, data=fields | extra)).status_code == 422
+    link = fields | {"issue_id": 1}
+    with connect(settings.database_path) as db:
+        db.execute("""CREATE TRIGGER fail BEFORE INSERT ON domain_events
+                      BEGIN SELECT RAISE(ABORT, 'audit failed'); END""")
+        with pytest.raises(sqlite3.IntegrityError, match="audit failed"):
+            await browser.post(url + "/link", data=link)
+        db.execute("DROP TRIGGER fail")
+        assert db.execute("SELECT COUNT(*) FROM wbs_issue_links").fetchone()[0] == 0
+    assert (await browser.post(url + "/link", data=link)).status_code == 303
+    assert 'href="/projects/1/issues/1"' in (await browser.get(url)).text
+    assert (await browser.post(url + "/add", data={
+        **token, "expected_version": 3, "title": "Второй пакет", "parent_id": ""})).status_code == 303
+    link["expected_version"] = 4
+    assert (await browser.post(url + "/link", data=link | {"node_id": 3})).status_code == 422
+    assert (await browser.post(url + "/unlink", data=link | {"node_id": 3})).status_code == 422
+    assert (await browser.post(url + "/unlink", data=link)).status_code == 303
+    assert 'href="/projects/1/issues/1"' not in (await browser.get(url)).text

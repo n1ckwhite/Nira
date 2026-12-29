@@ -1,5 +1,10 @@
 # Development status — architecture kit v1.4
 
+## F3 in progress (2026-12-29, NIRA-021)
+
+- Migration 014 adds a separate WBS, project-scoped issue links and historical expert, analogous and PERT estimates. Only leaf effort contributes to totals.
+- make check exited 0 (62 tests + repeated smoke). Temporary 013 upgrade and restore passed. Headless Chrome verified WBS on desktop and mobile in both themes. Astra and Python 3.10 remain unverified.
+
 ## F3 in progress (2026-12-29, NIRA-020)
 
 - Migration 013 adds SMART goal history and requirement revisions with acceptance criteria, approval and issue links. The project overview shows the specific goal.

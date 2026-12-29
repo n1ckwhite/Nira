@@ -167,3 +167,8 @@ button:disabled { cursor: wait; opacity: .7; }
 .scrum-rules summary { color: var(--accent-text); cursor: pointer; }
 .scrum-confirm { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
 .scrum-confirm input { width: var(--s4); min-height: var(--s4); margin: 0; }
+
+.wbs-tree, .wbs-tree ol { list-style: none; padding: 0; }
+.wbs-tree ol { padding-inline-start: var(--s3); border-inline-start: 1px solid var(--border); }
+.wbs-tree ol ol ol ol ol { padding-inline-start: 0; border: 0; }
+.wbs-tree a[aria-current] { font-weight: 600; }

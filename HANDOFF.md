@@ -1,7 +1,7 @@
 # Latest checkpoint
 
-- 2026-12-29 · task/NIRA-020 from task/NIRA-019 (5dcab03), local only, no push.
-- NIRA-020 DONE. migrations/013_requirements.sql, app/modules/projects, app/templates/{layouts/base,components/issue,pages/requirements}.html, tests/integration/test_projects.py.
-- Migrate before use. Project version guards SMART and requirement changes. Each revision starts as a draft with its own acceptance criteria and links. Issue cards show current links only. SMART specific text updates the project goal.
-- Targeted tests exit 0 (2). make check exit 0 (60 tests + repeated smoke). Temporary 012 upgrade and restore from verified 012 backup exit 0. Headless Chrome HTMX add, approve, goal, reload and light/dark desktop/mobile checks exit 0. Astra and Python 3.10 unverified.
-- No local blocker. Next NIRA-021, WBS and estimates. F3 in progress.
+- 2026-12-29 · task/NIRA-021 from task/NIRA-020 (3ec88cf), local only, no push.
+- NIRA-021 DONE. migrations/014_wbs.sql, app/modules/planning, projects/routes.py, templates/pages/wbs.html, layouts/base.html, components.css, tests/integration/test_projects.py, docs/METRICS.md.
+- Migrate before use. PlanningService validates moves and guards writes with project version. Leaf effort in minutes is independent of task hierarchy and schedule duration. Issue links are unique per project and issue.
+- Targeted tests exit 0 (2). make check exit 0 (62 tests + repeated smoke). Temporary 013 upgrade and restore exit 0. Headless Chrome HTMX add, estimates, validation, link, select, reload and light/dark desktop/mobile checks exit 0. Astra and Python 3.10 unverified.
+- No local blocker. Next NIRA-022, dependencies and CPM. F3 in progress.

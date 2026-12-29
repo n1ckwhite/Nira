@@ -19,3 +19,6 @@ Use pytest + HTTPX/TestClient with temp DB per test; fake LLM. Tests never need 
 
 ## Final acceptance
 Start with prepared SaaS scenario offline, create project and issue, estimate/assign, sprint start, meeting, advance day, see blocker, record mitigation, resolve dependency, verify cost and chart history, restart, verify state, close sprint, export backup and restore separate file. Repeat with two projects sharing employee. Complete accelerated deterministic 12-month test fixture, inspect competency evidence and final report. Live OpenRouter smoke optional with user key and explicit network request. Record actual commands, exit codes, environment, failures in STATUS.
+
+## Per-task checkpoint (v1.1)
+Before marking a BACKLOG task DONE, verify its acceptance and relevant negative/regression tests, review actual diff using code-review skill, record executed commands and exit codes (or reason not run) in HANDOFF/STATUS or task card. Required checks that could not run keep the task incomplete; target OS limitations must remain explicit. Planned aliases and portable Python equivalents in docs/DEV_COMMANDS.md are implemented by Foundation, not assumed present. No CI required. Use temp DB/fake provider, never local user data for tests.

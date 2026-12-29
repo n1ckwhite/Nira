@@ -61,3 +61,6 @@ Current relational state + append-only domain change journal + daily/sprint snap
 
 ## Bootstrap target
 `python3 -m venv .venv; . .venv/bin/activate; pip install -r requirements.txt; python -m app.db.migrate; uvicorn app.main:app --host 127.0.0.1 --port 8000`. Commands are proposed implementation contract, not existing code. Provide `.env.example`, offline seed, `pytest -q`, backup script. No system package installation without approval. Target Python >=3.10 subject to actual Astra version; avoid unnecessary modern SQLite-only syntax until version is known. Vendor frontend assets with license notices. Keep dependency versions pinned in generated requirements/lock.
+
+## Session-independent implementation (kit v1.1)
+Runtime architecture unchanged. CONTRACTS.md extends use-case and ownership contracts; docs/CONVENTIONS.md establishes implementation style. BACKLOG.md owns task state, STATUS.md owns verified phase/environment summary, HANDOFF.md owns latest session checkpoint. PROJECT_MAP.md indexes actual/planned paths. Follow ADR-0002 and docs/GIT_WORKFLOW.md. Implement developer commands from docs/DEV_COMMANDS.md in Foundation; they are not yet runnable. Avoid speculative modules and new infrastructure.

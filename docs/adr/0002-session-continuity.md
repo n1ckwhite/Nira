@@ -1,0 +1,6 @@
+# ADR-0002 — session-independent development
+Status: accepted for kit v1.1; does not modify runtime architecture.
+
+Context: many coding sessions, one developer, no persistent chat dependency. Options: chat-only continuity (easy but fragile); Markdown + Git checkpoints (portable, no infra); external task/memory service (extra dependency); agent orchestration/vector memory (unnecessary complexity). Select Markdown + Git: stable backlog IDs/dependencies, short HANDOFF, STATUS verified phase summary, task briefs on demand, contracts/conventions and 4 workflow skills. Git is the historical record. No new runtime dependencies, credentials or paid services.
+
+Trade-offs: checkpoint drift and duplicated truth; mitigate by one status owner (BACKLOG), one latest handoff, Git diff as evidence, and update together in checkpoint commit. Excess documentation; use short handoff and scoped reading. Unexpected interruption; inspect dirty/staged diff and last commit, never destructive cleanup. Skill auto-discovery not assumed. Verify links, unique IDs/dependencies, skill paths, consistent first task; test real stop/resume after first implemented slice. No claim that agent automatically commits or remembers without following instructions.

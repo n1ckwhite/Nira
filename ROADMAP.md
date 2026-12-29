@@ -1,6 +1,6 @@
 # Roadmap — vertical slices
 
-Implement in order; each stage is runnable, tests pass before claiming Done. First slice intentionally includes project + issue rather than a shell-only dashboard. No placeholders presented as completed features. IDs correspond to MASTER_SPEC.
+Implement in order; each stage is runnable, tests pass before claiming Done. First slice intentionally includes project + issue rather than a shell-only dashboard. No placeholders presented as completed features. F0–F10 denote development stages; F01–F20 in MASTER_SPEC are requirement IDs, not stage IDs. Detailed task IDs, dependencies and status are owned by BACKLOG.md. Do not duplicate status here.
 
 | Stage | Deliverable | Acceptance |
 |---|---|---|
@@ -16,11 +16,5 @@ Implement in order; each stage is runnable, tests pass before claiming Done. Fir
 | F9 | competency evidence, rubrics, interview, final report | evidence links, honest simulation labels, no automatic Middle |
 | F10 | stability, migration/backup, security, full acceptance, launch guide | full offline path, measured target smoke where accessible |
 
-## Initial backlog F0/F1
-- NIRA-001 inspect current repo, target Python/SQLite and OS; record constraints.
-- NIRA-002 initialize project structure, dependency list, .gitignore, .env.example, app factory.
-- NIRA-003 implement connection/UoW/migration runner, migration 001 workspace/projects/workflow/issues/history; seed default states.
-- NIRA-004 implement project creation/list, issue creation/list and persisted event; constraints and input DTOs.
-- NIRA-005 implement Jira-like layout, local HTMX asset with license, CSRF/Host/Origin checks, full-page and partial forms, visible errors.
-- NIRA-006 tests: temp DB, migrations, persistence, invalid data, audit, smoke; write README actual commands.
-- NIRA-007 update STATUS and ADR; proceed F2 only after acceptance or explain blocker.
+## Task execution
+Use BACKLOG.md (NIRA-001…NIRA-057). Initial next task: NIRA-001. A phase closes only after all required slices and its acceptance gate pass; if a product requirement lacks a slice, add one before closing. A DONE task is not evidence that the whole phase is complete. Detailed cards in docs/tasks/ as needed; checkpoint per AGENTS.md. F1 includes implementing and verifying local developer commands from docs/DEV_COMMANDS.md; no command is assumed available until implemented.

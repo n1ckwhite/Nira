@@ -335,3 +335,86 @@ async def test_status_history_failure_rolls_back_cancellation(workflow):
         assert db.execute("SELECT resolved_date FROM issue_blockers").fetchone() == (None,)
         assert db.execute("SELECT count(*) FROM domain_events WHERE issue_id=1").fetchone() == (2,)
         assert db.execute("SELECT count(*) FROM issue_change_history").fetchone() == (2,)
+
+
+BACKLOG = "/projects/1/backlog"
+
+
+@pytest.fixture
+async def backlog(web):
+    browser, token, settings = web
+    await browser.post("/projects", data={**token, **PROJECT})
+    for title, kind in [("Запуск", "Epic"), ("Вход", "Story"), ("Сбой", "Bug")]:
+        await browser.post("/projects/1/issues", data={**token, **ISSUE, "title": title, "type": kind})
+    return browser, {**token, "expected_version": "1", "rank": "1", "priority": "High",
+                     "epic_id": "1", "sp": "0", "hours": "1,5"}, settings
+
+
+async def test_backlog_rank_estimates_filter_restart(backlog):
+    browser, data, settings = backlog
+    saved = await browser.post(BACKLOG + "/3?type=Bug", data=data, headers=HX)
+    assert saved.status_code == 200 and "<html" not in saved.text
+    assert "Сбой" in saved.text and "Вход" not in saved.text
+    assert saved.headers["HX-Replace-Url"] == BACKLOG + "?type=Bug"
+    async with client(settings) as restarted:
+        page = await restarted.get(BACKLOG)
+        assert page.text.index("PM-3</a>") < page.text.index("PM-1</a>") < page.text.index("PM-2</a>")
+        filtered = await restarted.get(BACKLOG + "?epic=1&priority=High&q=сБО")
+        assert "PM-3</a>" in filtered.text and "PM-2</a>" not in filtered.text
+        assert "1:30" in filtered.text
+        assert "Сбросить" in (await restarted.get(BACKLOG + "?type=Spike")).text
+        assert (await restarted.post(BACKLOG + "/2", data=data)).status_code == 403
+    assert (await browser.post(BACKLOG + "/2", data=data)).status_code == 409
+    with connect(settings.database_path) as db:
+        assert db.execute("""SELECT number, rank, version, sp, planned_minutes, epic_id
+                             FROM issues ORDER BY rank""").fetchall() == [
+            (3, 1, 2, 0, 90, 1), (1, 2, 2, None, None, None), (2, 3, 2, None, None, None)]
+        assert db.execute("SELECT count(*) FROM issue_change_history").fetchone() == (6,)
+        assert db.execute("SELECT count(*) FROM issue_status_history").fetchone() == (3,)
+    changed = dict(data, expected_version="2", rank="3", sp="8", hours="1:30")
+    assert (await browser.post(BACKLOG + "/3", data=changed)).status_code == 303
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT sp, planned_minutes FROM issues WHERE number=3").fetchone() == (8, 90)
+        assert db.execute("SELECT number FROM issues ORDER BY rank").fetchall() == [(1,), (2,), (3,)]
+
+
+async def test_backlog_validation_scope_and_rollback(backlog):
+    browser, data, settings = backlog
+    await browser.post("/projects", data={**PROJECT, "key": "ALT", "csrf": data["csrf"]})
+    await browser.post("/projects/2/issues", data={**ISSUE, "type": "Epic", "csrf": data["csrf"]})
+    for invalid in [dict(rank="4"), dict(rank="0"), dict(sp="-1"), dict(hours="1:60"),
+                    dict(hours="NaN"), dict(epic_id="2"), dict(epic_id="4"), dict(priority="x")]:
+        result = await browser.post(BACKLOG + "/3", data=data | invalid, headers=HX)
+        assert result.status_code == 422 and 'role="alert"' in result.text
+    assert (await browser.post(BACKLOG + "/1", data=data)).status_code == 422
+    with connect(settings.database_path) as db:
+        db.execute("""CREATE TRIGGER reject_rank BEFORE INSERT ON issue_change_history
+                      WHEN NEW.issue_id=3 BEGIN SELECT RAISE(ABORT, 'audit failed'); END""")
+        with pytest.raises(sqlite3.IntegrityError, match="audit failed"):
+            await browser.post(BACKLOG + "/3", data=data)
+        assert db.execute("SELECT rank, version FROM issues ORDER BY id").fetchall() == [
+            (1, 1), (2, 1), (3, 1), (1, 1)]
+        assert db.execute("SELECT count(*) FROM domain_events").fetchone() == (6,)
+
+
+async def test_backlog_keeps_blocker_and_distinguishes_unset_from_zero(backlog):
+    browser, data, settings = backlog
+    url = "/projects/1/issues/3"
+    move = {"csrf": data["csrf"], "expected_version": "1", "target": "block", "reason": "wait"}
+    assert (await browser.post(url + "/move", data=move)).status_code == 303
+    edit = dict(data, rank="3", expected_version="2", hours="0", sp="")
+    assert (await browser.post(BACKLOG + "/3", data=edit)).status_code == 303
+    page = await browser.get(BACKLOG + "?edit=3&epic=1")
+    assert 'name="hours" placeholder="1:30" value="0:00"' in page.text
+    assert 'name="expected_version" value="3"' in page.text
+    assert "Заблокировано" in page.text
+    assert (await browser.post(BACKLOG + "/3", data=dict(edit, expected_version="3"))).status_code == 303
+    unblocked = await browser.post(url + "/move", headers=HX, data={
+        "csrf": data["csrf"], "expected_version": "3", "target": "unblock"})
+    assert unblocked.status_code == 200 and "План, мин — → 0" in unblocked.text
+    assert unblocked.text.count("Блокировка · wait") == 1
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT sp, planned_minutes FROM issues WHERE id=3").fetchone() == (None, 0)
+        assert db.execute("""SELECT old_reason, new_reason FROM issue_change_history
+                             WHERE issue_id=3 ORDER BY sequence""").fetchall() == [
+            (None, None), (None, "wait"), ("wait", "wait"), ("wait", None)]

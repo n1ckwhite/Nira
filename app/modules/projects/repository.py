@@ -73,8 +73,7 @@ def projects(db: Connection, project_id: int | None = None) -> list[dict]:
 
 
 def issues(db: Connection, project_id: int, number: int | None = None) -> list[dict]:
-    sql = """SELECT i.id, i.version, i.state_id, s.code, s.category, b.reason,
-                    i.number, i.title, i.description, i.type, i.priority, s.name AS state
+    sql = """SELECT i.*, s.code, s.category, b.reason, s.name AS state
              FROM issues i JOIN workflow_states s ON i.state_id=s.id
              LEFT JOIN issue_blockers b ON b.issue_id=i.id AND b.resolved_date IS NULL
              JOIN projects p ON p.id=i.project_id WHERE p.workspace_id=? AND p.id=?"""
@@ -116,15 +115,35 @@ def apply_move(db: Connection, project_id: int, issue: dict, state_id: int,
 
 
 def issue_history(db: Connection, issue_id: int, as_of_day: str) -> list[dict]:
-    return [dict(row) for row in db.execute("""
-        SELECT h.sequence, h.virtual_date, h.old_reason, h.new_reason,
+    rows = db.execute("""
+        SELECT e.event_type, e.payload, h.sequence, h.virtual_date, h.old_reason, h.new_reason,
                COALESCE(prev.name, h.old_status) AS old_status,
                COALESCE(curr.name, h.new_status) AS new_status
         FROM issue_change_history h
+        JOIN domain_events e ON e.id=h.event_id
         JOIN issues i ON i.id=h.issue_id
         JOIN projects p ON p.id=i.project_id
         LEFT JOIN workflow_states prev ON prev.workflow_id=i.workflow_id AND prev.code=h.old_status
         LEFT JOIN workflow_states curr ON curr.workflow_id=i.workflow_id AND curr.code=h.new_status
         WHERE p.workspace_id=? AND h.issue_id=? AND h.virtual_date<=?
         ORDER BY h.sequence DESC
-    """, (WORKSPACE, issue_id, as_of_day))]
+    """, (WORKSPACE, issue_id, as_of_day))
+    history = []
+    for row in rows:
+        item = dict(row)
+        payload = item.pop("payload")
+        if item["event_type"] == "issue.refined":
+            item["changes"] = json.loads(payload)["changes"]
+        history.append(item)
+    return history
+
+
+def park_rank(db: Connection, issue_id: int, spare: int) -> None:
+    db.execute("UPDATE issues SET rank=? WHERE id=?", (spare, issue_id))
+
+
+def refine(db: Connection, issue: dict, values: dict) -> bool:
+    result = db.execute("""UPDATE issues SET rank=:rank, priority=:priority, epic_id=:epic_id,
+                           sp=:sp, planned_minutes=:planned_minutes, version=version+1
+                           WHERE id=:id AND version=:version""", issue | values)
+    return result.rowcount == 1

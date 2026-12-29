@@ -43,11 +43,18 @@
   <h2>История изменений</h2>
   {% for change in issue.history %}
   <p><time datetime="{{ change.virtual_date }}">{{ change.virtual_date }}</time> · №{{ change.sequence }} ·
-    {% if not change.old_status %}Задача создана · {{ change.new_status }}
-    {% elif change.old_status != change.new_status %}{{ change.old_status }} → {{ change.new_status }}{% if change.old_reason %} ·{% endif %}
+    {% if change.event_type == 'issue.refined' %}
+      {% set labels = {'rank': 'Позиция', 'priority': 'Приоритет', 'sp': 'SP', 'epic_id': 'ID эпика', 'planned_minutes': 'План, мин'} %}
+      {% for key, pair in change.changes.items() %}
+        {{ labels[key] }} {{ pair[0] if pair[0] is not none else '—' }} → {{ pair[1] if pair[1] is not none else '—' }}{% if not loop.last %} · {% endif %}
+      {% endfor %}
+    {% else %}
+      {% if not change.old_status %}Задача создана · {{ change.new_status }}
+      {% elif change.old_status != change.new_status %}{{ change.old_status }} → {{ change.new_status }}{% if change.old_reason %} ·{% endif %}
+      {% endif %}
+      {% if change.new_reason %}Блокировка · {{ change.new_reason }}
+      {% elif change.old_reason %}Снята блокировка · {{ change.old_reason }}{% endif %}
     {% endif %}
-    {% if change.new_reason %}Блокировка · {{ change.new_reason }}
-    {% elif change.old_reason %}Снята блокировка · {{ change.old_reason }}{% endif %}
   </p>
   {% else %}
   <p>Пока нет изменений.</p>

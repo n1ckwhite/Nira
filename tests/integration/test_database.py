@@ -181,3 +181,30 @@ def test_history_upgrade_with_interleaved_issues(db, baseline):
         assert conn.execute("SELECT new_status FROM issue_status_history WHERE event_id=?",
                             (move.event_id,)).fetchone() == ("todo",)
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_backlog_upgrade_preserves_order_and_rejects_foreign_epic(db, baseline):
+    from app.modules.projects.schemas import IssueCreate, ProjectCreate
+    from app.modules.projects.service import IssueService, ProjectService
+
+    for name in ("002_issue_blockers.sql", "003_issue_history.sql"):
+        shutil.copy(MIGRATIONS / name, baseline)
+    migrate(db, baseline)
+    for key in ("PM", "ALT"):
+        project = ProjectService(db).create(ProjectCreate(key=key, name=key, methodology="Scrum"))
+        for kind in ("Epic", "Story"):
+            IssueService(db).create(project.id, IssueCreate(title=kind, type=kind, priority="Low"))
+    migrate(db)
+    migrate(db)
+    with connect(db) as conn:
+        assert conn.execute("""SELECT rank, sp, planned_minutes, epic_id FROM issues
+                               WHERE project_id=1 ORDER BY number""").fetchall() == [
+            (1, None, None, None), (2, None, None, None)]
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute("UPDATE issues SET epic_id=3 WHERE id=2")
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute("UPDATE issues SET rank=1 WHERE id=2")
+        conn.execute("UPDATE issues SET epic_id=1 WHERE id=2")
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute("UPDATE issues SET type='Story' WHERE id=1")
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []

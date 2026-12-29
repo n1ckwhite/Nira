@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import get_args
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -8,7 +9,7 @@ from pydantic import ValidationError
 
 from app.core.forms import FormData, is_partial
 
-from .schemas import IssueCreate, IssueMove, IssueType, Methodology, Priority, ProjectCreate
+from .schemas import BacklogEdit, IssueCreate, IssueMove, IssueType, Methodology, Priority, ProjectCreate
 from .service import DuplicateKey, InvalidMove, IssueService, NotFound, ProjectService, StaleVersion
 
 router = APIRouter()
@@ -128,3 +129,64 @@ def move_issue(request: Request, project_id: str, number: str, data: FormData):
         message = "Задача уже изменилась. Проверьте текущий статус и выберите действие заново."
         return render(request, pid, num, errors={"move": message}, status=409)
     return created(request, pid, num)
+
+
+def duration(minutes: int | None) -> str:
+    return "" if minutes is None else f"{minutes // 60}:{minutes % 60:02d}"
+
+
+templates.env.filters["duration"] = duration
+
+
+def backlog_filters(request: Request) -> dict:
+    return {key: request.query_params[key] for key in ("q", "epic", "type", "priority")
+            if request.query_params.get(key)}
+
+
+def backlog_url(pid: int, filters: dict) -> str:
+    return f"/projects/{pid}/backlog" + ("?" + urlencode(filters) if filters else "")
+
+
+def render_backlog(request: Request, pid: int, edit=None, error="", status=200):
+    context = ProjectService(request.app.state.settings.database_path).detail(pid)
+    filters = backlog_filters(request)
+    rows = context["issues"]
+    epics = {row["id"]: row for row in rows if row["type"] == "Epic"}
+    query = filters.get("q", "").strip().casefold()
+    visible = [
+        row for row in rows
+        if query in f"{context['project']['key']}-{row['number']} {row['title']}".casefold()
+        and all(row[key] == filters[key] for key in ("type", "priority") if key in filters)
+        and ("epic" not in filters or str(row["epic_id"]) == filters["epic"])
+    ]
+    context.update(partial=is_partial(request), page="backlog", csrf=request.app.state.csrf,
+                   filters=filters, epics=epics, visible=visible, edit=edit, error=error,
+                   url=backlog_url(pid, filters), query=urlencode(filters))
+    return templates.TemplateResponse(request=request, name="pages/backlog.html", context=context,
+                                      status_code=status, headers={"Cache-Control": "no-store",
+                                                                   "Vary": "HX-Request"})
+
+
+@router.get("/projects/{project_id}/backlog", response_class=HTMLResponse)
+def backlog(request: Request, project_id: str):
+    edit = request.query_params.get("edit")
+    return render_backlog(request, identifier(project_id), identifier(edit) if edit else None)
+
+
+@router.post("/projects/{project_id}/backlog/{number}")
+def refine(request: Request, project_id: str, number: str, data: FormData):
+    pid, num = identifier(project_id), identifier(number)
+    try:
+        command = BacklogEdit.model_validate(data)
+        IssueService(request.app.state.settings.database_path).refine(pid, num, command)
+    except (ValidationError, InvalidMove):
+        return render_backlog(request, pid, num, "Проверьте позицию, эпик, приоритет и оценки. "
+                              "Укажите время в часах и минутах, например 1:30.", 422)
+    except StaleVersion:
+        return render_backlog(request, pid, num, "Задача изменилась. Проверьте текущие значения.", 409)
+    url = backlog_url(pid, backlog_filters(request))
+    if not is_partial(request):
+        return RedirectResponse(url, status_code=303)
+    response = render_backlog(request, pid)
+    response.headers["HX-Replace-Url"] = url
+    return response

@@ -27,6 +27,7 @@
         {% if project %}
         <h2>Проект · {{ project.key }}</h2>
         <a href="/projects/{{ project.id }}"{% if page == 'project' %} aria-current="page"{% endif %}>Обзор проекта</a>
+        <a href="/projects/{{ project.id }}/backlog"{% if page == 'backlog' %} aria-current="page"{% endif %}>Бэклог</a>
         {% if page == 'issue' %}
         <a href="/projects/{{ project.id }}/issues/{{ issue.number }}" aria-current="page">{{ self.title() }}</a>
         {% endif %}
@@ -40,7 +41,7 @@
         <nav aria-label="Путь" class="crumbs">
           {% if project %}
           <a href="/projects">Проекты</a> /
-          {% if page == 'issue' %}
+          {% if page in ('issue', 'backlog') %}
           <a href="/projects/{{ project.id }}">{{ project.name }}</a> /
           {% endif %}
           {% endif %}

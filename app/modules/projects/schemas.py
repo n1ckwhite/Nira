@@ -1,3 +1,4 @@
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -37,10 +38,8 @@ class IssueCreate(Command):
     description: str = Field(default="", max_length=5000)
 
 
-class IssueMove(Command):
-    target: str = Field(min_length=1, max_length=100)
+class Versioned(Command):
     expected_version: int = Field(gt=0, le=2**63 - 1)
-    reason: str = Field(default="", max_length=500)
 
     @field_validator("expected_version", mode="before")
     @classmethod
@@ -48,3 +47,39 @@ class IssueMove(Command):
         if type(value) is int or (isinstance(value, str) and value.isascii() and value.isdecimal()):
             return value
         raise ValueError("Invalid version")
+
+
+class IssueMove(Versioned):
+    target: str = Field(min_length=1, max_length=100)
+    reason: str = Field(default="", max_length=500)
+
+
+class BacklogEdit(Versioned):
+    rank: int = Field(gt=0, le=2**63 - 1)
+    priority: Priority
+    epic_id: int | None = Field(gt=0, le=2**63 - 1)
+    sp: int | None = Field(ge=0, le=2**63 - 1)
+    planned_minutes: int | None = Field(alias="hours", ge=0, le=2**63 - 1)
+
+    @field_validator("epic_id", "sp", "rank", mode="before")
+    @classmethod
+    def optional_number(cls, value):
+        if value in ("", None):
+            return None
+        if type(value) is int or (isinstance(value, str) and value.isascii() and value.isdecimal()):
+            return value
+        raise ValueError("Invalid number")
+
+    @field_validator("planned_minutes", mode="before")
+    @classmethod
+    def parse_hours(cls, value):
+        if value in ("", None):
+            return None
+        match = re.fullmatch(r"([0-9]{1,18})(?::([0-5][0-9])|[.,]([0-9]{1,2}))?", str(value))
+        if not match:
+            raise ValueError("Invalid hours")
+        hours, minutes, fraction = match.groups()
+        hundredths = int((fraction or "0").ljust(2, "0"))
+        if hundredths * 60 % 100:
+            raise ValueError("Use whole minutes")
+        return int(hours) * 60 + int(minutes or 0) + hundredths * 60 // 100

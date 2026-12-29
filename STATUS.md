@@ -1,5 +1,10 @@
 # Development status — architecture kit v1.4
 
+## F2 in progress (2026-12-29, NIRA-010)
+
+- Project backlog supports keyboard ranking, epic assignment, priority, independent SP and planned time, search and filters. Migration 004 enforces unique project ranks and validates epic links.
+- make check exited 0 with 33 tests and repeated restart smoke. Headless Chrome passed HTMX filter/edit/save with retained filters. Light desktop and dark 390px mobile layouts inspected.
+
 ## F2 in progress (2026-12-29, NIRA-009)
 
 - Migration 003 rebuilds issue history from existing workflow events and records new changes atomically. Issue cards show the latest changes first.

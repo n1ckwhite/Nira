@@ -7,7 +7,7 @@ from app.db.connection import connect
 from app.db.uow import unit_of_work
 
 from . import repository as repo
-from .schemas import IssueCreate, IssueMove, ProjectCreate
+from .schemas import BacklogEdit, IssueCreate, IssueMove, ProjectCreate
 
 
 class InvalidMove(Exception):
@@ -135,3 +135,40 @@ class IssueService:
                        "version": version, "blocked": bool(data.reason), "reason": data.reason}
             event = repo.audit(db, project_id, event_type, payload, issue["id"])
             return Moved(issue["id"], version, event)
+
+    def refine(self, project_id: int, number: int, data: BacklogEdit) -> None:
+        with unit_of_work(self.path) as db:
+            db.row_factory = Row
+            rows = repo.issues(db, project_id)
+            current = next((row for row in rows if row["number"] == number), None)
+            if current is None:
+                raise NotFound
+            if current["version"] != data.expected_version:
+                raise StaleVersion
+            if data.rank > len(rows):
+                raise InvalidMove
+            if data.epic_id is not None and (current["type"] == "Epic" or not any(
+                row["id"] == data.epic_id and row["type"] == "Epic" for row in rows
+            )):
+                raise InvalidMove
+
+            # Free the source slot, then fill the gap one row at a time.
+            source, target = current["rank"], data.rank
+            if source != target:
+                repo.park_rank(db, current["id"], len(rows) + 1)
+                step = 1 if target > source else -1
+                for rank in range(source + step, target + step, step):
+                    self._record_edit(db, project_id, rows[rank - 1], {"rank": rank - step})
+            self._record_edit(db, project_id, current, data.model_dump(exclude={"expected_version"}))
+
+    @staticmethod
+    def _record_edit(db, project_id: int, issue: dict, values: dict) -> None:
+        changes = {key: [issue[key], value] for key, value in values.items() if issue[key] != value}
+        if not changes:
+            return
+        if not repo.refine(db, issue, values):
+            raise StaleVersion
+        repo.audit(db, project_id, "issue.refined", {
+            "version": issue["version"] + 1, "state": issue["code"],
+            "reason": issue["reason"], "changes": changes,
+        }, issue["id"])

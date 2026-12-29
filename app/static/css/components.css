@@ -61,3 +61,23 @@ button:disabled { cursor: wait; opacity: .7; }
 @media (prefers-reduced-motion: reduce) {
   .htmx-indicator { transition: none !important; }
 }
+
+.backlog-heading, .backlog-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  margin-block-end: var(--s3);
+}
+.backlog-heading h1 { margin: 0; }
+.backlog-controls { align-items: end; }
+.backlog-controls label { flex: 1 1 8rem; min-width: 0; }
+.backlog-controls button { width: auto; }
+.backlog-controls a { line-height: var(--control); }
+.backlog-table td { padding: var(--s2); }
+.backlog-table th { padding-inline: var(--s2); }
+.backlog-table td:not(:nth-child(4), :nth-child(5), [colspan]) { white-space: nowrap; }
+.backlog-table td:nth-child(5) { min-width: 6rem; }
+.backlog-table td:nth-child(4) { min-width: 10rem; }
+.backlog-table .backlog-controls { margin: 0; }

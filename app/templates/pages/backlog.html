@@ -1,0 +1,71 @@
+{% extends "layouts/base.html" %}
+{% set base = '/projects/' ~ project.id ~ '/backlog' %}
+{% block title %}Бэклог{% endblock %}
+{% macro options(items, selected) %}
+  {% for item in items %}<option{% if selected == item %} selected{% endif %}>{{ item }}</option>{% endfor %}
+{% endmacro %}
+{% macro epic_options(selected) %}
+  {% for id, epic in epics.items() %}
+  <option value="{{ id }}"{% if selected == id|string %} selected{% endif %}>{{ project.key }}-{{ epic.number }} · {{ epic.title }}</option>
+  {% endfor %}
+{% endmacro %}
+{% block content %}
+<div class="backlog-heading">
+  <h1>Бэклог · {{ project.key }}</h1>
+  <a href="/projects/{{ project.id }}#new-issue" hx-boost="false">+ Создать задачу</a>
+</div>
+{% if issues %}
+<form class="backlog-controls" method="get" action="{{ base }}">
+  <label>Поиск<input type="search" name="q" value="{{ filters.q }}" placeholder="Ключ или название"></label>
+  <label>Эпик<select name="epic"><option value="">Все</option>{{ epic_options(filters.epic) }}</select></label>
+  <label>Тип<select name="type"><option value="">Все</option>{{ options(types, filters.type) }}</select></label>
+  <label>Приоритет<select name="priority"><option value="">Все</option>{{ options(priorities, filters.priority) }}</select></label>
+  <button type="submit" class="secondary">Применить</button>
+  {% if filters %}<a href="{{ base }}">Сбросить</a>{% endif %}
+</form>
+{% endif %}
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if visible %}
+<section aria-label="Задачи бэклога" tabindex="0">
+<table class="backlog-table">
+  <thead><tr>
+    <th>№</th><th>Ключ</th><th>Тип</th><th>Название</th><th>Эпик</th><th>Статус</th>
+    <th>Приоритет</th><th>SP</th><th>План, ч:мин</th><th>Действие</th>
+  </tr></thead>
+  <tbody>
+  {% for i in visible %}
+    {% set key = project.key ~ '-' ~ i.number %}
+    <tr>
+      <td>{{ i.rank }}</td>
+      <td><a href="/projects/{{ project.id }}/issues/{{ i.number }}">{{ key }}</a></td>
+      <td>{{ i.type }}</td><td>{{ i.title }}</td>
+      <td>{{ epics[i.epic_id].title if i.epic_id else '—' }}</td>
+      <td><span class="badge">{{ i.state }}</span>{% if i.reason %} Заблокировано{% endif %}</td>
+      <td>{{ i.priority }}</td><td>{{ i.sp if i.sp is not none else '—' }}</td>
+      <td>{{ i.planned_minutes|duration or '—' }}</td>
+      <td><a href="{{ url }}{{ '&' if query else '?' }}edit={{ i.number }}" aria-label="Изменить {{ key }}">Изменить</a></td>
+    </tr>
+    {% if edit == i.number %}
+    {% set action = base ~ '/' ~ i.number ~ ('?' ~ query if query else '') %}
+    <tr><td colspan="10">
+      <form class="backlog-controls" method="post" action="{{ action }}" hx-post="{{ action }}" hx-disabled-elt="find button">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="expected_version" value="{{ i.version }}">
+        <label>Позиция в проекте<input name="rank" type="number" min="1" max="{{ issues|length }}" required value="{{ i.rank }}"></label>
+        {% if i.type != 'Epic' %}
+        <label>Эпик<select name="epic_id"><option value="">Без эпика</option>{{ epic_options(i.epic_id|string) }}</select></label>
+        {% else %}<input type="hidden" name="epic_id" value="">{% endif %}
+        <label>Приоритет<select name="priority">{{ options(priorities, i.priority) }}</select></label>
+        <label>SP<input name="sp" type="number" min="0" value="{{ i.sp if i.sp is not none else '' }}"></label>
+        <label>План, ч:мин<input name="hours" placeholder="1:30" value="{{ i.planned_minutes|duration }}"></label>
+        <button type="submit">Сохранить</button><a href="{{ url }}">Отмена</a>
+      </form>
+    </td></tr>
+    {% endif %}
+  {% endfor %}
+  </tbody>
+</table>
+</section>
+{% elif issues %}<p>По этим фильтрам задач нет.</p>
+{% else %}<p>В проекте пока нет задач. Создайте первую задачу, чтобы начать работу с бэклогом.</p>{% endif %}
+{% endblock %}

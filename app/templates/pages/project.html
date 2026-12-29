@@ -19,7 +19,7 @@
     {% else %}В проекте пока нет задач.{% endif %}
   </section>
   {% call form('/projects/' ~ project.id ~ '/issues', 'Создать задачу') %}
-    {{ field('title', 'Название задачи', 200) }}
+    <div id="new-issue">{{ field('title', 'Название задачи', 200) }}</div>
     {{ field('type', 'Тип', options=types) }}
     {{ field('priority', 'Приоритет', options=priorities) }}
     {{ field('description', 'Описание (необязательно)', 5000, multiline=true) }}

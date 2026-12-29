@@ -7,10 +7,14 @@ from app.db.connection import connect
 from app.db.uow import unit_of_work
 
 from . import repository as repo
-from .schemas import BacklogEdit, IssueCreate, IssueMove, ProjectCreate
+from .schemas import BacklogEdit, IssueCreate, IssueMove, ProjectCreate, WipLimit
 
 
 class InvalidMove(Exception):
+    pass
+
+
+class WipFull(Exception):
     pass
 
 
@@ -74,11 +78,13 @@ class ProjectService:
             db.row_factory = Row
             return {"projects": repo.projects(db), "virtual_date": repo.virtual_date(db)}
 
-    def detail(self, project_id: int, number: int | None = None) -> dict:
+    def detail(self, project_id: int, number: int | None = None, *, board: bool = False) -> dict:
         if not self.path.is_file():
             raise NotFound
         with connect(self.path) as db:
             db.row_factory = Row
+            if board:
+                db.execute("BEGIN")
             projects = repo.projects(db, project_id)
             if not projects:
                 raise NotFound
@@ -92,7 +98,41 @@ class ProjectService:
                 issue = issues[0]
                 issue["moves"] = available_moves(issue, repo.transitions(db, issue["state_id"]))
                 issue["history"] = repo.issue_history(db, issue["id"], day)
-            return {"project": projects[0], "issues": issues, "virtual_date": day}
+            result = {"project": projects[0], "issues": issues, "virtual_date": day}
+            if board:
+                lanes = repo.lanes(db, project_id)
+                by_id = {lane["id"]: lane for lane in lanes}
+                options = {}
+                for lane in lanes:
+                    lane["count"] = 0
+                    lane["cards"] = []
+                    options[lane["id"]] = repo.transitions(db, lane["id"])
+                for issue in issues:
+                    by_id[issue["state_id"]]["count"] += 1
+                    issue["moves"] = available_moves(issue, options[issue["state_id"]])
+                result["lanes"] = lanes
+                result["wip"] = sum(lane["count"] for lane in lanes if lane["category"] == "active")
+            return result
+
+    def change_limit(self, project_id: int, code: str, data: WipLimit) -> None:
+        with unit_of_work(self.path) as db:
+            db.row_factory = Row
+            lanes = repo.lanes(db, project_id)
+            if not lanes:
+                raise NotFound
+            lane = next((item for item in lanes if item["code"] == code), None)
+            if lane is None or lane["category"] != "active":
+                raise InvalidMove
+            if lane["version"] != data.expected_version:
+                raise StaleVersion
+            if lane["wip_limit"] == data.limit:
+                return
+            if not repo.set_limit(db, lane, data.limit):
+                raise StaleVersion
+            repo.audit(db, project_id, "workflow.wip_changed", {
+                "state": code, "from": lane["wip_limit"], "to": data.limit,
+                "version": data.expected_version + 1,
+            })
 
 
 @dataclass
@@ -126,6 +166,9 @@ class IssueService:
             if day is None:
                 raise RuntimeError("Missing virtual date")
             state_id = target.get("id", issue["state_id"])
+            limit = target.get("wip_limit")
+            if limit is not None and repo.lane_count(db, project_id, state_id) >= limit:
+                raise WipFull(target["name"], limit)
             if not repo.apply_move(db, project_id, issue, state_id, data.reason, day):
                 raise StaleVersion
             version = issue["version"] + 1

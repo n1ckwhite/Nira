@@ -1,0 +1,53 @@
+{% extends "layouts/base.html" %}
+{% set base = '/projects/' ~ project.id ~ '/board' %}
+{% set suffix = '?' ~ query if query else '' %}
+{% block title %}Доска{% endblock %}
+{% block content %}
+<div class="backlog-heading">
+  <h1>Доска · {{ project.key }}</h1>
+  <span>{{ project.methodology }} · WIP проекта · {{ wip }}</span>
+  <a href="/projects/{{ project.id }}#new-issue" hx-boost="false">+ Создать задачу</a>
+</div>
+{% include "components/filters.html" %}
+{% if filters %}<p>Показано {{ visible|length }} из {{ issues|length }}. WIP учитывает все задачи проекта в работе.</p>{% endif %}
+<div class="board" tabindex="0" role="region" aria-label="Колонки доски">
+  {% for lane in lanes %}
+  <section class="lane" data-category="{{ lane.category }}" data-state="{{ lane.code }}">
+    <h2>{{ lane.name }} <span class="badge">{{ lane.cards|length }}</span></h2>
+    {% if lane.category == 'active' %}
+    <details>
+      <summary{% if focus == lane.code %} data-board-focus{% endif %}>WIP {{ lane.count }} / {{ lane.wip_limit or 'Без лимита' }}</summary>
+      {% set limit_url = base ~ '/limits/' ~ lane.code|urlencode ~ suffix %}
+      <form method="post" action="{{ limit_url }}" hx-post="{{ limit_url }}" hx-disabled-elt="find button">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="expected_version" value="{{ lane.version }}">
+        <label>Лимит WIP · {{ lane.name }}
+          <input type="number" min="1" name="limit" value="{{ lane.wip_limit or '' }}" placeholder="Без лимита">
+        </label>
+        <button type="submit">Сохранить лимит</button>
+      </form>
+    </details>
+    {% if lane.wip_limit and lane.count >= lane.wip_limit %}
+    <p class="board-warning">{{ 'Лимит превышен' if lane.count > lane.wip_limit else 'Лимит достигнут' }}</p>
+    {% endif %}
+    {% endif %}
+    {% for issue in lane.cards %}
+    {% set key = project.key ~ '-' ~ issue.number %}
+    <article>
+      <a{% if focus == issue.number %} data-board-focus{% endif %} href="/projects/{{ project.id }}/issues/{{ issue.number }}">{{ key }}</a> · {{ issue.type }} · {{ issue.priority }}
+      <h3>{{ issue.title }}</h3>
+      <p>SP {{ issue.sp if issue.sp is not none else '—' }} · План {{ issue.planned_minutes|duration or '—' }}</p>
+      {% if issue.reason %}<p class="board-warning">Заблокировано · {{ issue.reason }}</p>{% endif %}
+      {% if issue.moves %}
+      <details>
+        <summary aria-label="Действия для {{ key }}">Изменить статус</summary>
+        {% set action = base ~ '/issues/' ~ issue.number ~ '/move' ~ suffix %}
+        {% include "components/moves.html" %}
+      </details>
+      {% endif %}
+    </article>
+    {% else %}<p>{{ 'Нет совпадений' if lane.count else 'Нет задач' }}</p>{% endfor %}
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

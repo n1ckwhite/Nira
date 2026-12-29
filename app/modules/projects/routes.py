@@ -9,8 +9,8 @@ from pydantic import ValidationError
 
 from app.core.forms import FormData, is_partial
 
-from .schemas import BacklogEdit, IssueCreate, IssueMove, IssueType, Methodology, Priority, ProjectCreate
-from .service import DuplicateKey, InvalidMove, IssueService, NotFound, ProjectService, StaleVersion
+from .schemas import BacklogEdit, IssueCreate, IssueMove, IssueType, Methodology, Priority, ProjectCreate, WipLimit
+from .service import DuplicateKey, InvalidMove, IssueService, NotFound, ProjectService, StaleVersion, WipFull
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).resolve().parents[2] / "templates")
@@ -115,20 +115,36 @@ def create_issue(request: Request, project_id: str, data: FormData):
 
 @router.post("/projects/{project_id}/issues/{number}/move")
 def move_issue(request: Request, project_id: str, number: str, data: FormData):
-    pid, num = identifier(project_id), identifier(number)
+    return submit_move(request, identifier(project_id), identifier(number), data, board=False)
+
+
+@router.post("/projects/{project_id}/board/issues/{number}/move")
+def board_move(request: Request, project_id: str, number: str, data: FormData):
+    return submit_move(request, identifier(project_id), identifier(number), data, board=True)
+
+
+def submit_move(request: Request, pid: int, num: int, data: dict, *, board: bool):
     try:
         command = IssueMove.model_validate(data)
         IssueService(request.app.state.settings.database_path).move(pid, num, command)
     except ValidationError:
         message = "Проверьте действие, версию задачи и причину блокировки (до 500 символов)."
-        return render(request, pid, num, errors={"move": message}, status=422)
+        status = 422
     except InvalidMove:
         message = "Недопустимый переход. Для блокировки укажите причину."
-        return render(request, pid, num, errors={"move": message}, status=422)
+        status = 422
     except StaleVersion:
         message = "Задача уже изменилась. Проверьте текущий статус и выберите действие заново."
-        return render(request, pid, num, errors={"move": message}, status=409)
-    return created(request, pid, num)
+        status = 409
+    except WipFull as exc:
+        name, limit = exc.args
+        message = f"Достигнут лимит WIP в колонке «{name}» ({limit}). Освободите место перед переносом."
+        status = 409
+    else:
+        return refreshed(request, pid, "board", focus=num) if board else created(request, pid, num)
+    if board:
+        return render_list(request, pid, "board", error=message, status=status)
+    return render(request, pid, num, errors={"move": message}, status=status)
 
 
 def duration(minutes: int | None) -> str:
@@ -138,18 +154,22 @@ def duration(minutes: int | None) -> str:
 templates.env.filters["duration"] = duration
 
 
-def backlog_filters(request: Request) -> dict:
-    return {key: request.query_params[key] for key in ("q", "epic", "type", "priority")
+def list_filters(request: Request, page: str) -> dict:
+    keys = ("q", "epic", "type", "priority")
+    if page == "board":
+        keys += ("blocked",)
+    return {key: request.query_params[key] for key in keys
             if request.query_params.get(key)}
 
 
-def backlog_url(pid: int, filters: dict) -> str:
-    return f"/projects/{pid}/backlog" + ("?" + urlencode(filters) if filters else "")
+def list_url(pid: int, page: str, filters: dict) -> str:
+    return f"/projects/{pid}/{page}" + ("?" + urlencode(filters) if filters else "")
 
 
-def render_backlog(request: Request, pid: int, edit=None, error="", status=200):
-    context = ProjectService(request.app.state.settings.database_path).detail(pid)
-    filters = backlog_filters(request)
+def render_list(request: Request, pid: int, page: str, edit=None, error="", status=200, focus=None):
+    service = ProjectService(request.app.state.settings.database_path)
+    context = service.detail(pid, board=page == "board")
+    filters = list_filters(request, page)
     rows = context["issues"]
     epics = {row["id"]: row for row in rows if row["type"] == "Epic"}
     query = filters.get("q", "").strip().casefold()
@@ -158,11 +178,16 @@ def render_backlog(request: Request, pid: int, edit=None, error="", status=200):
         if query in f"{context['project']['key']}-{row['number']} {row['title']}".casefold()
         and all(row[key] == filters[key] for key in ("type", "priority") if key in filters)
         and ("epic" not in filters or str(row["epic_id"]) == filters["epic"])
+        and (filters.get("blocked") != "1" or row["reason"])
     ]
-    context.update(partial=is_partial(request), page="backlog", csrf=request.app.state.csrf,
-                   filters=filters, epics=epics, visible=visible, edit=edit, error=error,
-                   url=backlog_url(pid, filters), query=urlencode(filters))
-    return templates.TemplateResponse(request=request, name="pages/backlog.html", context=context,
+    if page == "board":
+        lanes = {lane["id"]: lane for lane in context["lanes"]}
+        for row in visible:
+            lanes[row["state_id"]]["cards"].append(row)
+    context.update(partial=is_partial(request), page=page, csrf=request.app.state.csrf,
+                   filters=filters, epics=epics, visible=visible, edit=edit, error=error, focus=focus,
+                   url=list_url(pid, page, filters), query=urlencode(filters))
+    return templates.TemplateResponse(request=request, name=f"pages/{page}.html", context=context,
                                       status_code=status, headers={"Cache-Control": "no-store",
                                                                    "Vary": "HX-Request"})
 
@@ -170,7 +195,7 @@ def render_backlog(request: Request, pid: int, edit=None, error="", status=200):
 @router.get("/projects/{project_id}/backlog", response_class=HTMLResponse)
 def backlog(request: Request, project_id: str):
     edit = request.query_params.get("edit")
-    return render_backlog(request, identifier(project_id), identifier(edit) if edit else None)
+    return render_list(request, identifier(project_id), "backlog", identifier(edit) if edit else None)
 
 
 @router.post("/projects/{project_id}/backlog/{number}")
@@ -180,13 +205,36 @@ def refine(request: Request, project_id: str, number: str, data: FormData):
         command = BacklogEdit.model_validate(data)
         IssueService(request.app.state.settings.database_path).refine(pid, num, command)
     except (ValidationError, InvalidMove):
-        return render_backlog(request, pid, num, "Проверьте позицию, эпик, приоритет и оценки. "
+        return render_list(request, pid, "backlog", num, "Проверьте позицию, эпик, приоритет и оценки. "
                               "Укажите время в часах и минутах, например 1:30.", 422)
     except StaleVersion:
-        return render_backlog(request, pid, num, "Задача изменилась. Проверьте текущие значения.", 409)
-    url = backlog_url(pid, backlog_filters(request))
+        return render_list(request, pid, "backlog", num, "Задача изменилась. Проверьте текущие значения.", 409)
+    return refreshed(request, pid, "backlog")
+
+
+def refreshed(request: Request, pid: int, page: str, *, focus: int | str | None = None):
+    url = list_url(pid, page, list_filters(request, page))
     if not is_partial(request):
         return RedirectResponse(url, status_code=303)
-    response = render_backlog(request, pid)
+    response = render_list(request, pid, page, focus=focus)
     response.headers["HX-Replace-Url"] = url
     return response
+
+
+@router.get("/projects/{project_id}/board", response_class=HTMLResponse)
+def board(request: Request, project_id: str):
+    return render_list(request, identifier(project_id), "board")
+
+
+@router.post("/projects/{project_id}/board/limits/{code}")
+def board_limit(request: Request, project_id: str, code: str, data: FormData):
+    pid = identifier(project_id)
+    try:
+        command = WipLimit.model_validate(data)
+        ProjectService(request.app.state.settings.database_path).change_limit(pid, code, command)
+    except (ValidationError, InvalidMove):
+        return render_list(request, pid, "board", error="Для активной колонки укажите целое число "
+                           "от 1 или оставьте поле пустым.", status=422)
+    except StaleVersion:
+        return render_list(request, pid, "board", error="Настройки изменились. Проверьте лимиты.", status=409)
+    return refreshed(request, pid, "board", focus=code)

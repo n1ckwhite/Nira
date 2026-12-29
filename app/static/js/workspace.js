@@ -63,6 +63,6 @@
     if (event.detail.target?.id !== "workspace") return;
     closeMobileMenu();
     const invalid = document.querySelector("label [role=alert]")?.previousElementSibling;
-    (invalid || document.querySelector("main")).focus();
+    (invalid || document.querySelector("[data-board-focus]") || document.querySelector("main")).focus();
   });
 })();

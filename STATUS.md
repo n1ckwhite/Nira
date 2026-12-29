@@ -1,5 +1,10 @@
 # Development status — architecture kit v1.4
 
+## F2 in progress (2026-12-29, NIRA-011)
+
+- Board uses project workflow order, shared filters and keyboard forms. Migration 005 adds optional active-state WIP limits. All issue moves check capacity transactionally.
+- make check exited 0 with 36 tests and repeated restart smoke. Headless Chrome verified HTMX limit changes, movement, focus and rejection at capacity. Light desktop and dark 390px mobile layouts inspected.
+
 ## F2 in progress (2026-12-29, NIRA-010)
 
 - Project backlog supports keyboard ranking, epic assignment, priority, independent SP and planned time, search and filters. Migration 004 enforces unique project ranks and validates epic links.

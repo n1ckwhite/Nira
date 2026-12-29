@@ -16,7 +16,7 @@
 | NIRA-008 | F2 | DONE | Issue workflow | NIRA-007 | Допустимый переход выполняется; недопустимый и stale version отклонены; blocked/reopen/cancel семантика. |
 | NIRA-009 | F2 | DONE | История статусов и изменений | NIRA-008 | Аудит той же транзакцией, старое/новое состояние, последовательность, виртуальная дата. |
 | NIRA-010 | F2 | DONE | Product Backlog и rank | NIRA-009 | Порядок сохраняется; эпики, приоритеты, типы, SP и часы раздельно. |
-| NIRA-011 | F2 | TODO | Board и WIP feedback | NIRA-010 | Колонки по workflow, фильтрация, блокеры и явный WIP; клавиатурное перемещение. |
+| NIRA-011 | F2 | DONE | Board и WIP feedback | NIRA-010 | Колонки по workflow, фильтрация, блокеры и явный WIP; клавиатурное перемещение. |
 | NIRA-012 | F2 | TODO | Drag & Drop | NIRA-011 | Сервер подтверждает move/rank; ошибочный перенос откатывается, keyboard fallback остаётся. |
 | NIRA-013 | F2 | TODO | Issue drawer и связи | NIRA-012 | Редактирование деталей, AC, parent, labels, даты и blockers; без циклов. |
 | NIRA-014 | F2 | TODO | Комментарии | NIRA-013 | Автор, порядок, история и escaping; комментарий не изменяет факты. |

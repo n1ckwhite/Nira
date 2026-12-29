@@ -1,30 +1,13 @@
 {% extends "layouts/base.html" %}
 {% set base = '/projects/' ~ project.id ~ '/backlog' %}
 {% block title %}Бэклог{% endblock %}
-{% macro options(items, selected) %}
-  {% for item in items %}<option{% if selected == item %} selected{% endif %}>{{ item }}</option>{% endfor %}
-{% endmacro %}
-{% macro epic_options(selected) %}
-  {% for id, epic in epics.items() %}
-  <option value="{{ id }}"{% if selected == id|string %} selected{% endif %}>{{ project.key }}-{{ epic.number }} · {{ epic.title }}</option>
-  {% endfor %}
-{% endmacro %}
+{% from "components/filters.html" import options, epic_options with context %}
 {% block content %}
 <div class="backlog-heading">
   <h1>Бэклог · {{ project.key }}</h1>
   <a href="/projects/{{ project.id }}#new-issue" hx-boost="false">+ Создать задачу</a>
 </div>
-{% if issues %}
-<form class="backlog-controls" method="get" action="{{ base }}">
-  <label>Поиск<input type="search" name="q" value="{{ filters.q }}" placeholder="Ключ или название"></label>
-  <label>Эпик<select name="epic"><option value="">Все</option>{{ epic_options(filters.epic) }}</select></label>
-  <label>Тип<select name="type"><option value="">Все</option>{{ options(types, filters.type) }}</select></label>
-  <label>Приоритет<select name="priority"><option value="">Все</option>{{ options(priorities, filters.priority) }}</select></label>
-  <button type="submit" class="secondary">Применить</button>
-  {% if filters %}<a href="{{ base }}">Сбросить</a>{% endif %}
-</form>
-{% endif %}
-{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% include "components/filters.html" %}
 {% if visible %}
 <section aria-label="Задачи бэклога" tabindex="0">
 <table class="backlog-table">

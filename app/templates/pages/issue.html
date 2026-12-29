@@ -10,35 +10,7 @@
 {% if issue.reason %}<p class="description"><strong>Заблокировано</strong> · {{ issue.reason }}</p>{% endif %}
 {% if errors %}<p role="alert">{{ errors.move }}</p>{% endif %}
 {% set action = '/projects/' ~ project.id ~ '/issues/' ~ issue.number ~ '/move' %}
-{% macro hidden_fields() %}
-  <input type="hidden" name="csrf" value="{{ csrf }}">
-  <input type="hidden" name="expected_version" value="{{ issue.version }}">
-{% endmacro %}
-<div class="columns">
-  {% set choices = issue.moves | rejectattr('code', 'equalto', 'block') | list %}
-  {% if choices %}
-  <form method="post" action="{{ action }}" hx-post="{{ action }}" hx-disabled-elt="find button">
-    {{ hidden_fields() }}
-    <label>Действие
-      <select name="target" required>
-        <option value="">Выберите действие</option>
-        {% for item in choices %}
-        <option value="{{ item.code }}">{{ item.name }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <button type="submit">Применить</button>
-  </form>
-  {% endif %}
-  {% if issue.moves | selectattr('code', 'equalto', 'block') | list %}
-  <form method="post" action="{{ action }}" hx-post="{{ action }}" hx-disabled-elt="find button">
-    {{ hidden_fields() }}
-    <input type="hidden" name="target" value="block">
-    <label>Причина блокировки<input name="reason" maxlength="500" required></label>
-    <button type="submit" class="secondary">Заблокировать</button>
-  </form>
-  {% endif %}
-</div>
+{% include "components/moves.html" %}
 <section>
   <h2>История изменений</h2>
   {% for change in issue.history %}

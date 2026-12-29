@@ -83,3 +83,16 @@ class BacklogEdit(Versioned):
         if hundredths * 60 % 100:
             raise ValueError("Use whole minutes")
         return int(hours) * 60 + int(minutes or 0) + hundredths * 60 // 100
+
+
+class WipLimit(Versioned):
+    limit: int | None = Field(gt=0, le=2**63 - 1)
+
+    @field_validator("limit", mode="before")
+    @classmethod
+    def optional_limit(cls, value):
+        if value in ("", None):
+            return None
+        if type(value) is int or (isinstance(value, str) and value.isascii() and value.isdecimal()):
+            return value
+        raise ValueError("Invalid limit")

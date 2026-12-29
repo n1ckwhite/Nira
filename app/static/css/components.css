@@ -81,3 +81,41 @@ button:disabled { cursor: wait; opacity: .7; }
 .backlog-table td:nth-child(5) { min-width: 6rem; }
 .backlog-table td:nth-child(4) { min-width: 10rem; }
 .backlog-table .backlog-controls { margin: 0; }
+
+.board {
+  display: flex;
+  gap: var(--s3);
+  overflow-x: auto;
+  padding-bottom: var(--s3);
+}
+.lane {
+  flex: 0 0 280px;
+  min-width: 0;
+  background: var(--hover);
+  border: none;
+}
+.lane h2::before {
+  content: "";
+  display: inline-block;
+  width: var(--s2);
+  height: var(--s2);
+  border-radius: 50%;
+  margin-right: var(--s2);
+  background: var(--neutral);
+}
+.lane[data-category="active"] h2::before { background: var(--info); }
+.lane[data-state="code_review"] h2::before { background: var(--accent-text); }
+.lane[data-state="qa"] h2::before { background: var(--warning); }
+.lane[data-category="done"] h2::before { background: var(--success); }
+.lane article {
+  margin-top: var(--s2);
+  padding: var(--s3);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.lane h3, .lane p { margin: var(--s2) 0; font-size: inherit; }
+.lane summary { cursor: pointer; color: var(--accent-text); padding-block: var(--s1); }
+.lane .columns { grid-template-columns: minmax(0, 1fr); }
+.lane article form { padding: var(--s1) 0; border: 0; }
+.board-warning { color: var(--danger); }

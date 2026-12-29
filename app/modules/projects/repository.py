@@ -91,7 +91,7 @@ def virtual_date(db: Connection) -> str | None:
 
 def transitions(db: Connection, state_id: int) -> list[dict]:
     return [dict(row) for row in db.execute("""
-        SELECT s.id, s.code, s.name, s.category FROM workflow_transitions t
+        SELECT s.* FROM workflow_transitions t
         JOIN workflow_states s ON s.id=t.to_state_id
         WHERE t.from_state_id=? ORDER BY s.position
     """, (state_id,))]
@@ -147,3 +147,26 @@ def refine(db: Connection, issue: dict, values: dict) -> bool:
                            sp=:sp, planned_minutes=:planned_minutes, version=version+1
                            WHERE id=:id AND version=:version""", issue | values)
     return result.rowcount == 1
+
+
+def lanes(db: Connection, project_id: int) -> list[dict]:
+    return [dict(row) for row in db.execute("""
+        SELECT s.id, s.code, s.name, s.category, s.wip_limit, w.version, w.id AS workflow_id
+        FROM workflow_states s JOIN workflows w ON w.id=s.workflow_id
+        JOIN projects p ON p.id=w.project_id
+        WHERE p.workspace_id=? AND p.id=? ORDER BY s.position
+    """, (WORKSPACE, project_id))]
+
+
+def set_limit(db: Connection, lane: dict, limit: int | None) -> bool:
+    updated = db.execute("UPDATE workflows SET version=version+1 WHERE id=? AND version=?",
+                         (lane["workflow_id"], lane["version"]))
+    if not updated.rowcount:
+        return False
+    db.execute("UPDATE workflow_states SET wip_limit=? WHERE id=?", (limit, lane["id"]))
+    return True
+
+
+def lane_count(db: Connection, project_id: int, state_id: int) -> int:
+    return db.execute("SELECT count(*) FROM issues WHERE project_id=? AND state_id=?",
+                      (project_id, state_id)).fetchone()[0]

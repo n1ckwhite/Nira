@@ -418,3 +418,86 @@ async def test_backlog_keeps_blocker_and_distinguishes_unset_from_zero(backlog):
         assert db.execute("""SELECT old_reason, new_reason FROM issue_change_history
                              WHERE issue_id=3 ORDER BY sequence""").fetchall() == [
             (None, None), (None, "wait"), ("wait", "wait"), ("wait", None)]
+
+
+BOARD = "/projects/1/board"
+
+
+async def test_board_workflow_filters_and_moves(backlog):
+    browser, data, settings = backlog
+    with connect(settings.database_path) as db:
+        db.execute("""UPDATE workflow_states SET name='Проверка кода'
+                      WHERE code='code_review' AND workflow_id=(SELECT id FROM workflows WHERE project_id=1)""")
+    page = await browser.get(BOARD)
+    assert page.status_code == 200 and page.text.count('class="lane"') == 7
+    assert page.text.index("Проверка кода") < page.text.index("QA")
+    assert "WIP проекта · 0" in page.text and "Без лимита" in page.text
+    form = {"csrf": data["csrf"], "target": "todo", "expected_version": "1"}
+    url = BOARD + "/issues/3/move?type=Bug"
+    moved = await browser.post(url, data=form, headers=HX)
+    assert moved.status_code == 200 and "<html" not in moved.text
+    assert moved.headers["HX-Replace-Url"] == BOARD + "?type=Bug"
+    assert "Сбой" in moved.text and "Вход" not in moved.text
+    assert (await browser.post(url, data=form, headers=HX)).status_code == 409
+    blocked = await browser.post(url, data=dict(form, target="block", reason="<wait>", expected_version="2"))
+    assert blocked.status_code == 303 and blocked.headers["location"] == BOARD + "?type=Bug"
+    async with client(settings) as restarted:
+        page = await restarted.get(BOARD + "?blocked=1")
+        assert "&lt;wait&gt;" in page.text and "Вход" not in page.text
+        assert "Снять блокировку" in page.text and "WIP проекта · 0" in page.text
+    assert (await browser.post(url, data=dict(form, expected_version="3", target="in_progress"))).status_code == 422
+
+
+async def test_board_limit_blocks_all_entry_points_and_counts_hidden_work(backlog):
+    browser, data, settings = backlog
+    form = {"csrf": data["csrf"], "expected_version": "1"}
+    limit = BOARD + "/limits/in_progress"
+    assert (await browser.post(limit, data={"limit": "1"})).status_code == 403
+    for code, value in [("todo", "1"), ("in_progress", "0"), ("in_progress", "1.5")]:
+        result = await browser.post(BOARD + "/limits/" + code, data=dict(form, limit=value))
+        assert result.status_code == 422
+    assert (await browser.post(limit, data=dict(form, limit="1"), headers=HX)).status_code == 200
+    assert (await browser.post(limit, data=dict(form, limit="2"))).status_code == 409
+    for n in (2, 3):
+        assert (await browser.post(f"{BOARD}/issues/{n}/move", data=dict(form, target="todo"))).status_code == 303
+    start = dict(form, target="in_progress", expected_version="2")
+    url = BOARD + "/issues/2/move"
+    assert (await browser.post(url, data=start)).status_code == 303
+    assert (await browser.post(url, data=dict(form, target="block", reason="wait", expected_version="3"))).status_code == 303
+    for path in (BOARD + "/issues/3/move?type=Bug", "/projects/1/issues/3/move"):
+        rejected = await browser.post(path, data=start, headers=HX)
+        assert rejected.status_code == 409 and "Достигнут лимит WIP" in rejected.text
+    page = await browser.get(BOARD + "?type=Bug")
+    assert "Вход" not in page.text and "WIP проекта · 1" in page.text and "WIP 1 / 1" in page.text
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT version FROM issues WHERE number=3").fetchone() == (2,)
+        assert db.execute("SELECT count(*) FROM issue_change_history WHERE issue_id=3").fetchone() == (2,)
+    assert (await browser.post(limit, data=dict(form, expected_version="2", limit=""))).status_code == 303
+    assert (await browser.post("/projects/1/issues/3/move", data=start)).status_code == 303
+
+
+async def test_last_wip_slot_is_atomic_and_project_scoped(backlog):
+    browser, data, settings = backlog
+    form = {"csrf": data["csrf"], "expected_version": "1"}
+    limit = BOARD + "/limits/in_progress"
+    with connect(settings.database_path) as db:
+        db.execute("""CREATE TRIGGER reject_limit BEFORE INSERT ON domain_events
+                      WHEN NEW.event_type='workflow.wip_changed'
+                      BEGIN SELECT RAISE(ABORT, 'audit failed'); END""")
+        with pytest.raises(sqlite3.IntegrityError, match="audit failed"):
+            await browser.post(limit, data=dict(form, limit="1"))
+        assert db.execute("SELECT count(wip_limit) FROM workflow_states").fetchone() == (0,)
+        db.execute("DROP TRIGGER reject_limit")
+    assert (await browser.post(limit, data=dict(form, limit="1"))).status_code == 303
+    await browser.post("/projects", data={**PROJECT, "key": "ALT", "csrf": data["csrf"]})
+    second = await browser.get("/projects/2/board")
+    assert "WIP 0 / 1" not in second.text and "Сбой" not in second.text
+    paths = [BOARD + "/issues/2/move", "/projects/1/issues/3/move"]
+    for path in paths:
+        await browser.post(path, data=dict(form, target="todo"))
+    start = dict(form, target="in_progress", expected_version="2")
+    results = await asyncio.gather(*(browser.post(path, data=start, headers=HX) for path in paths))
+    assert sorted(result.status_code for result in results) == [200, 409]
+    async with client(settings) as restarted:
+        page = await restarted.get(BOARD)
+        assert "WIP проекта · 1" in page.text and "WIP 1 / 1" in page.text

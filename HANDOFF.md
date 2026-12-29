@@ -1,8 +1,8 @@
 # Latest checkpoint
 
-- 2026-12-29 · task/NIRA-001 · local checkpoint from clean main 26245a1, no push.
-- NIRA-001 DONE. Repository and available environment inspected. Evidence in STATUS.md, task status in BACKLOG.md.
-- macOS arm64 26.5.1, Python 3.12.13, SQLite 3.53.3. OS, version and venv help checks exited 0.
-- No application, tests, migrations or backup operations. No installs. Runtime tests unavailable.
-- Astra Linux unavailable. Repeat checks on target before claiming support. No blocker for local bootstrap.
-- Next NIRA-002 (F1) owns layout/bootstrap per docs/DEV_COMMANDS.md. Verify dependencies before pinning, keep Python >=3.10 provisional, localhost only, no key required. Check import, launch and health endpoint.
+- 2026-12-29 · task/NIRA-002 based on task/NIRA-001 (8c3bc06), local only, no push.
+- NIRA-002 DONE. app/main.py, app/config.py, .env.example, requirements.txt, pytest.ini, tests/test_bootstrap.py and README.md. Local .venv ready.
+- Fresh macOS Python 3.12.13 venv install, pip check, import, pytest -q and HTTP smoke exited 0. Two tests passed. FastAPI warns about deprecated opentelemetry._logs.
+- GET http://127.0.0.1:8000/health returned 200 without key. Server stopped. No DB or migrations yet.
+- Astra Linux and Python 3.10 runtime unverified. No local blocker.
+- Next NIRA-003, SQLite, UoW and migration 001. Use temporary DB tests for seed, keys, rollback, checksum and repeated startup.

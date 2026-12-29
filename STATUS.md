@@ -1,9 +1,15 @@
 # Development status — architecture kit v1.4
 
+## F1 bootstrap (2026-12-29, task/NIRA-002)
+
+- FastAPI factory, environment settings, local Uvicorn startup and GET /health implemented. See README.md for commands. Provider selection only, no LLM calls.
+- Fresh Python 3.12.13 venv on macOS arm64. Installation from requirements.txt, pip check, import and pytest -q exited 0. Two tests passed with one FastAPI deprecation warning about opentelemetry._logs. Local HTTP check without key returned 200 and `{"status":"ok"}`. Server stopped.
+- Pins verified locally. pip resolution targeted Python 3.10, execution there and on Astra remains unverified. F1 in progress. No database, migrations or backup yet.
+
 ## F0 inspection (2026-12-29, task/NIRA-001)
 
-- Started from clean `main...origin/main` at `26245a1` (`git status --short --branch`). `git ls-files` showed 48 documentation/config files. Application, tests, migration and backup scripts, dependency pins and Makefile are absent.
-- F0 inspection complete. ADR-0001 has no observed conflict with local checks. ROADMAP also lists layout under F0. The task card excludes application code and docs/DEV_COMMANDS.md assigns bootstrap to NIRA-002. Layout remains pending. Implementation gates are unverified.
+- Started from clean `main...origin/main` at `26245a1` (`git status --short --branch`). `git ls-files` showed 48 documentation/config files. At that revision application, tests, migration and backup scripts, dependency pins and Makefile were absent.
+- F0 inspection complete. ADR-0001 has no observed conflict with local checks. ROADMAP also lists layout under F0. The task card excludes application code and docs/DEV_COMMANDS.md assigns bootstrap to NIRA-002. Initial layout added in F1.
 
 ### Local agent checks (exit 0)
 
@@ -15,8 +21,8 @@
 | `python3 -m venv --help` | CLI available. Environment creation and package installation untested |
 | `git --version`, `make --version`, `rg --version` | Apple Git 2.50.1, GNU Make 3.81, ripgrep 16.0.0 |
 
-Local zsh and Git branch creation worked. Session permissions allow filesystem writes and network access. No external connectivity or remote write test performed. Codex automatically listed all 17 tracked project skills. ASTRA 3 skill discovery and permissions remain unknown.
+Local zsh and Git branch creation worked. Session permissions allow filesystem writes and network access. Package downloads worked in F1. Remote Git writes untested. Codex automatically listed all 17 tracked project skills. ASTRA 3 skill discovery and permissions remain unknown.
 
-### Target and next step
+### Target
 
-No Astra Linux host available. Repeat version and venv checks there before claiming compatibility. Python >=3.10 is provisional. Avoid version-specific SQLite features until verified. For NIRA-002 verify and pin FastAPI, Uvicorn, Jinja2 and required dependencies, bind to 127.0.0.1 and support keyless operation with the fake provider. No installations or runtime tests in F0. See BACKLOG.md and HANDOFF.md.
+No Astra Linux host available. Repeat version, venv and bootstrap checks there before claiming compatibility. Avoid version-specific SQLite features until verified.

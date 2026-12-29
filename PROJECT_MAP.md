@@ -1,6 +1,6 @@
 # Project map
 
-Observed at v1.1 preparation: repository contains documentation only; app/, tests/, migrations/, scenarios/, scripts/, Makefile are planned, not present. This map indexes ownership rather than duplicating every filename. Update actual paths when a slice lands; inspect actual tree before relying on this map.
+Observed at v1.2 preparation: repository contains documentation only; app/, tests/, migrations/, scenarios/, scripts/, Makefile are planned, not present. This map indexes ownership rather than duplicating every filename. Update actual paths when a slice lands; inspect actual tree before relying on this map.
 
 | Area | Actual now / planned | Owner and reference |
 |---|---|---|
@@ -19,6 +19,6 @@ Observed at v1.1 preparation: repository contains documentation only; app/, test
 | Internship and knowledge | planned app/modules/internship/, knowledge/ and app/modules/knowledge/ | docs/INTERNSHIP.md |
 | Frontend | planned app/templates/, app/static/ | docs/UI.md |
 | Checks and local commands | planned tests/, scripts/, Makefile or Python equivalents | docs/TESTING.md, docs/DEV_COMMANDS.md |
-| Skills | .agents/skills/ | AGENTS.md |
+| Skills | .agents/skills/ (17) | AGENTS.md, docs/CODE_NAVIGATION.md |
 
 Use git ls-files / git status and scoped search; never read the whole repo by default. Local data/ and .env remain ignored.

@@ -22,3 +22,6 @@ Start with prepared SaaS scenario offline, create project and issue, estimate/as
 
 ## Per-task checkpoint (v1.1)
 Before marking a BACKLOG task DONE, verify its acceptance and relevant negative/regression tests, review actual diff using code-review skill, record executed commands and exit codes (or reason not run) in HANDOFF/STATUS or task card. Required checks that could not run keep the task incomplete; target OS limitations must remain explicit. Planned aliases and portable Python equivalents in docs/DEV_COMMANDS.md are implemented by Foundation, not assumed present. No CI required. Use temp DB/fake provider, never local user data for tests.
+
+## Test-first and fresh evidence (v1.2)
+For deterministic behavior and regressions apply test-driven-development; use systematic-debugging on failures and impact-analysis on cross-module changes. Documentation-only and visual checks use suitable acceptance, not artificial RED tests. After final material change run fresh required checks and record commands/exit codes or limitations. Do not mark DONE using stale test results. No new test/runtime dependencies are mandated.

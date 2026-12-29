@@ -1,16 +1,16 @@
 # NIRA — инструкции агенту разработки
 
 ## Источники истины
-MASTER_SPEC.md — продуктовые требования; docs/ARCHITECTURE.md и docs/adr — архитектура; docs/DATABASE.md — модель данных; docs/SIMULATION.md — правила симуляции; docs/METRICS.md — расчёты; docs/AI.md — контракты LLM; docs/INTERNSHIP.md — обучение; docs/UI.md — UX; docs/TESTING.md — приёмка; ROADMAP.md — порядок и ворота этапов; BACKLOG.md — единственный статус задач; STATUS.md — проверенный прогресс этапов/окружения; HANDOFF.md — последний checkpoint; CONTRACTS.md — публичные контракты; PROJECT_MAP.md — карта владения; docs/CONVENTIONS.md — стиль кода; docs/GIT_WORKFLOW.md и docs/DEV_COMMANDS.md — рабочие процедуры. При конфликте не молча меняй требования: зафиксируй конфликт и предложи минимальное разрешение.
+MASTER_SPEC.md — продуктовые требования; docs/ARCHITECTURE.md и docs/adr — архитектура; docs/DATABASE.md — модель данных; docs/SIMULATION.md — правила симуляции; docs/METRICS.md — расчёты; docs/AI.md — контракты LLM; docs/INTERNSHIP.md — обучение; docs/UI.md — UX; docs/TESTING.md — приёмка; ROADMAP.md — порядок и ворота этапов; BACKLOG.md — единственный статус задач; STATUS.md — проверенный прогресс этапов/окружения; HANDOFF.md — последний checkpoint; CONTRACTS.md — публичные контракты; PROJECT_MAP.md — карта владения; docs/CONVENTIONS.md — стиль кода; docs/GIT_WORKFLOW.md, docs/DEV_COMMANDS.md и docs/CODE_NAVIGATION.md — рабочие процедуры. При конфликте не молча меняй требования: зафиксируй конфликт и предложи минимальное разрешение.
 
 ## Ограничения
 Python/FastAPI/SQLite/Jinja2/HTMX, Astra Linux, локально 127.0.0.1, один пользователь, без auth, Docker, Node как runtime, внешней БД, Redis, Celery, платных обязательных сервисов. OpenRouter — единственный внешний runtime-сервис, модель openrouter/free. Внешние запросы только по предусмотренным функциям. Не передавай секреты. Не устанавливай системные пакеты с sudo без разрешения. Не утверждай совместимость с конкретной версией Astra, пока не проверил её.
 
 ## Цикл работы — обязательный для каждой сессии
-1. Прочитай STATUS.md, HANDOFF.md, BACKLOG.md и нужную часть ROADMAP.md. Открой skills session-management, git-workflow, task-execution. Проверь git status, текущую ветку, log, diff (включая staged); не доверяй устаревшему checkpoint без проверки кода. Сохрани чужие/незавершённые изменения; не сбрасывай их.
-2. Возобнови IN_PROGRESS либо выбери ближайшую TODO с выполненными зависимостями. Одна активная задача на ветку. Уточни acceptance, scope и нужные тесты, при необходимости добавь docs/tasks/NIRA-XXX.md по шаблону. Загружай только применимые спецификации и skills; не перечитывай весь репозиторий автоматически.
-3. Следуй docs/GIT_WORKFLOW.md: ветка задачи, небольшие проверяемые изменения. Реализуй domain/service/repository/route/template только в необходимом объёме. Следуй CONTRACTS.md и docs/CONVENTIONS.md. Не переписывай применённые миграции.
-4. Добавь тесты, выполни доступные проверки согласно docs/DEV_COMMANDS.md (до реализации команд используй фактически доступные эквиваленты). Проведи review через code-review skill; не оставляй нерабочих кнопок и ложных метрик.
+1. Прочитай STATUS.md и HANDOFF.md, затем найди в BACKLOG.md активную/следующую задачу и её зависимости, прочитай нужную часть ROADMAP.md. Открой skills context-efficiency, session-management, git-workflow, task-execution. Проверь git status, текущую ветку, log, diff (включая staged); не доверяй устаревшему checkpoint без проверки кода. Сохрани чужие/незавершённые изменения; не сбрасывай их.
+2. Возобнови IN_PROGRESS либо выбери ближайшую TODO с выполненными зависимостями. Одна активная задача на ветку. Уточни acceptance, scope и нужные тесты, при необходимости добавь docs/tasks/NIRA-XXX.md по шаблону. Используй codebase-navigation при поиске исходников. Загружай только применимые спецификации и skills согласно Progressive Disclosure (docs/CODE_NAVIGATION.md); не перечитывай весь репозиторий автоматически.
+3. Следуй docs/GIT_WORKFLOW.md: ветка задачи, небольшие проверяемые изменения. Реализуй domain/service/repository/route/template только в необходимом объёме. Следуй CONTRACTS.md и docs/CONVENTIONS.md. Перед изменением общих контрактов, БД или доменных инвариантов используй impact-analysis; для бизнес-правил и исправлений — test-driven-development. Не переписывай применённые миграции.
+4. При сбое используй systematic-debugging. Добавь тесты, выполни доступные проверки согласно docs/DEV_COMMANDS.md (до реализации команд используй фактически доступные эквиваленты). Проведи review через code-review и свежую проверку через quality skill; не оставляй нерабочих кнопок и ложных метрик.
 5. Обнови BACKLOG (статус задачи), STATUS (проверенный прогресс и окружение), HANDOFF (точные файлы, команды/результаты, незавершённое, следующий шаг, Git-состояние). Обнови PROJECT_MAP/ADR/прочие docs только по необходимости. Не отмечай DONE без выполнения acceptance. Фиксируй честно not run.
 6. Сделай согласованный коммит с checkpoint; неполный WIP сохраняй только в ветке задачи. Push/PR при доступе и разрешении; merge только по явной политике/разрешению. Если коммит или push невозможен, зафиксируй local-only и причину. Не вставляй SHA самого checkpoint в него.
 7. При остановке или приближении лимита контекста заверши безопасный checkpoint, даже если задача не готова. Следующая сессия восстанавливается из Git и документов, а не переписки. Продолжай следующую задачу только при достаточном контексте и выполненных gates; не заявляй о фоновой работе.
@@ -30,6 +30,11 @@ Python/FastAPI/SQLite/Jinja2/HTMX, Astra Linux, локально 127.0.0.1, од
 | Ветки, коммиты и PR | .agents/skills/git-workflow/SKILL.md |
 | Исполнение задачи по acceptance | .agents/skills/task-execution/SKILL.md |
 | Проверка изменений | .agents/skills/code-review/SKILL.md |
+| Поиск файлов, символов и тестов | .agents/skills/codebase-navigation/SKILL.md |
+| Экономия контекста и выборочное чтение | .agents/skills/context-efficiency/SKILL.md |
+| Ошибки, сбои и регрессии | .agents/skills/systematic-debugging/SKILL.md |
+| Изменение контрактов, схемы, инвариантов | .agents/skills/impact-analysis/SKILL.md |
+| Доменные правила и исправления через тесты | .agents/skills/test-driven-development/SKILL.md |
 
 ## Правила решений
 Для значимого нового выбора: 3–5 кандидатов, сравнение простоты, совместимости, цены, зависимостей, методологии, поддержки и рисков; один выбор; проверка и ADR. Не повторяй уже закрытые ADR без новых фактов. Не добавляй зависимости ради удобства одного вызова. Любое действие LLM — недоверенные данные. Не вычисляй метрики через LLM. Не вводи новые инфраструктурные компоненты без согласования.

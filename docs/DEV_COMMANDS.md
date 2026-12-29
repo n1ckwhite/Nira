@@ -14,3 +14,6 @@ These commands are planned, not executable yet in the documentation-only reposit
 | make backup | python3 scripts/dev.py backup — explicit DB and backup path; SQLite backup API, no destructive restore |
 
 Script uses sys.executable/venv interpreter consistently, subprocess argument lists, exits nonzero on errors, never logs secret. No automatic backup or migration against real data during tests. Test setup twice for idempotence; smoke does not require OpenRouter. Backup/restore full acceptance evolves through F10; do not advertise a target that is not implemented. If environment cannot run a command, record why and remaining gate in STATUS. Do not create a Makefile full of success-printing stubs.
+
+## Optional developer navigation
+See docs/CODE_NAVIGATION.md. `rg` is optional if installed; use Git or agent-native search otherwise. Do not add search tooling to requirements.txt, bootstrap or mandatory make targets. No automatic package installation. Python AST symbol listing is deferred until evidence justifies it.

@@ -129,6 +129,7 @@ def test_openrouter_preview_outside_transaction(settings):
             assert db.execute("SELECT status FROM llm_requests").fetchone() == ("pending",)
         system, user = json.loads(request.content)["messages"]
         assert "Недоверенное описание" not in system["content"]
+        assert "proposal_state" not in json.loads(user["content"])
         assert json.loads(user["content"])["summary"] == "Недоверенное описание"
         calls.append(True)
         message = dict(role="assistant", content=json.dumps(sample("scenario_v1")))
@@ -180,3 +181,42 @@ def test_changed_day_invalidates_scenario(settings, closed):
         service.decide(RID, "approve")
     with connect(settings.database_path) as db:
         assert db.execute("SELECT COUNT(*) FROM projects").fetchone() == (1,)
+
+
+def test_replay_cannot_rebind_saved_result_to_new_minutes(settings, closed):
+    path = settings.database_path
+    meetings = MeetingService(path)
+    prefix = "А" * 2000
+    meetings.update(closed, "edit", dict(expected_version=2, minutes_text=prefix + "1", decisions=""))
+    calls = []
+
+    class EditDuringGeneration(FakeProvider):
+        def generate(self, request):
+            calls.append(request.request_id)
+            # Only the version changes in the request context. The excerpt is identical.
+            meetings.update(closed, "edit", dict(expected_version=3, minutes_text=prefix + "2", decisions=""))
+            return super().generate(request)
+
+    for _ in range(2):
+        service = ProposalService(LLMService(path, EditDuringGeneration()))
+        with pytest.raises(StaleVersion):
+            service.generate(RID, "", closed)
+    assert calls == [RID]
+    assert not service.history(closed)["history"]
+
+
+@pytest.mark.anyio
+async def test_open_meeting_proposal_form(settings):
+    scenarios = ScenarioService(settings.database_path)
+    scenarios.instantiate({"preview": scenarios.preview()["preview"]})
+    mid = MeetingService(settings.database_path).create(
+        1, [1], dict(title="План", agenda="Объём", minutes=30,
+                     day="2032-05-03", start="09:00", expected_version=5))
+    app = create_app(settings)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost") as client:
+        url = f"/proposals?meeting={mid}"
+        response = await client.get(url)
+        assert response.status_code == 409
+        assert "закрытой встречи" in response.text
+        csrf = re.search('name="csrf" value="([^"]+)"', (await client.get("/proposals")).text)[1]
+        assert (await client.post(url, data={"csrf": csrf})).status_code == 409

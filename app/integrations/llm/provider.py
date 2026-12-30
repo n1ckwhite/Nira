@@ -23,6 +23,8 @@ class LLMRequest(Payload):
     transcript_tail: tuple[Text, ...] = Field(default=(), max_length=32)
     summary: str = Field(default="", max_length=4000, pattern=r"^[^\x00]*$")
     response_schema: Literal["text", "scenario_v1", "suggest_action_item"] = "text"
+    # Local idempotency context. Keep existing chat request hashes unchanged.
+    proposal_state: dict[str, int | str | None] | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def bounded(self):

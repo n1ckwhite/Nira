@@ -88,7 +88,7 @@ class OpenRouterProvider:
     sleep: Callable[[float], None] = field(default=time.sleep, repr=False)
 
     def generate(self, request: LLMRequest) -> LLMResult:
-        context = request.model_dump_json(exclude={"request_id", "response_schema"})
+        context = request.model_dump_json(exclude={"request_id", "response_schema", "proposal_state"})
         system = SYSTEM
         if request.response_schema != "text":
             example = json.dumps(sample(request.response_schema), ensure_ascii=False)

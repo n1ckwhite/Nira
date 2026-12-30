@@ -36,11 +36,17 @@ def redirect(request, rid):
     return RedirectResponse(url, status_code=303)
 
 
+def generation_form(request, mid, status=200, error=None, brief=""):
+    try:
+        context = ProposalService(request.app.state.llm).history(mid)
+    except StaleVersion:
+        return render(request, dict(mid=mid), 409, "Поручение доступно только для закрытой встречи.")
+    return render(request, dict(context, mid=mid, request_id=token_hex(16), brief=brief), status, error)
+
+
 @router.get("")
 def generator(request: Request):
-    mid = target(request)
-    context = ProposalService(request.app.state.llm).history(mid)
-    return render(request, dict(context, mid=mid, request_id=token_hex(16)))
+    return generation_form(request, target(request))
 
 
 @router.post("")
@@ -54,9 +60,9 @@ def generate(request: Request, data: FormData):
     except StaleVersion:
         return render(request, dict(mid=mid), 409, "Данные изменились или ключ проекта занят. Запросите новый вариант.")
     except ValueError:
-        context = service.history(mid)
-        return render(request, dict(context, mid=mid, request_id=token_hex(16), brief=data.get("brief", "")),
-                      422, "Не удалось получить допустимый вариант. Проверьте данные и повторите запрос.")
+        return generation_form(request, mid, 422,
+                               "Не удалось получить допустимый вариант. Проверьте данные и повторите запрос.",
+                               data.get("brief", ""))
     return redirect(request, data["request_id"])
 
 

@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import Field
 
 from app.integrations.llm.provider import LLMRequest, LLMResult
-from app.integrations.llm.service import LLMService
+from app.integrations.llm.service import LLMService, RequestConflict
 from app.modules.company.service import calendar_date
 from app.modules.projects import repository as projects, work
 from app.modules.projects.schemas import Command
@@ -113,8 +113,12 @@ class ProposalService:
                          json.dumps(owners(db, mid), ensure_ascii=False))
             state = repo.proposal_state(db, mid)
             request = LLMRequest(request_id=rid, purpose=f"{kind}/{mid or 0}", role="PM",
-                                 response_schema=kind, visible_context=facts, summary=brief)
-        result = self.llm.generate(request)
+                                 response_schema=kind, visible_context=facts, summary=brief,
+                                 proposal_state=state)
+        try:
+            result = self.llm.generate(request)
+        except RequestConflict as exc:
+            raise StaleVersion from exc
         if result.status != "succeeded":
             raise ValueError
         content = decode(kind, result.text)

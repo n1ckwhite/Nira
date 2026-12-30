@@ -11,6 +11,7 @@ from app.db.connection import connect
 from app.modules.projects.service import NotFound
 
 from . import repository as repo
+from .flow import FlowDay, FlowReport, Timeline
 
 # Semantic mapping copied by project creation from migration 001. WIP limits
 # and display settings do not change the meaning of historical status codes.
@@ -51,7 +52,7 @@ class Snapshot:
     estimate_unit: str = "SP"
 
 
-def replay(rows, days):
+def replay(rows, days, observe=None):
     """Advance a single project history cursor through ascending calendar days."""
     records = {}
     row = next(rows, None)
@@ -62,6 +63,8 @@ def replay(rows, days):
                 records[iid] = dict(number=number, type=kind, sp=None, planned_minutes=None,
                                     parent_id=None, sprint_id=None)
             record = records[iid]
+            if observe is not None:
+                observe(row[0], iid, record.get("status"), status, bool(blocked))
             record.update(status=status, blocked=bool(blocked))
             if changes:
                 for field, (_, value) in json.loads(changes).items():
@@ -134,6 +137,46 @@ class MetricsService:
                     raise NotFound
                 cutoff = sprint[0]
             return snapshot(db, project_id, sid, as_of_day, cutoff, frozen=cutoff is not None)
+
+    def flow(self, project_id: int, start_day: str, as_of_day: str) -> FlowReport:
+        if not isinstance(start_day, str) or date.fromisoformat(start_day).isoformat() != start_day:
+            raise ValueError("Expected YYYY-MM-DD")
+        with self._read(project_id, as_of_day) as db:
+            if start_day > as_of_day:
+                raise ValueError("Invalid period")
+            start, end = date.fromisoformat(start_day), date.fromisoformat(as_of_day)
+            timelines = {}
+            counts = Counter()
+
+            def observe(day, iid, previous, status, blocked):
+                when = date.fromisoformat(day)
+                if previous is None:
+                    timelines[iid] = Timeline(when)
+                else:
+                    counts[previous] -= 1
+                counts[status] += 1
+                timelines[iid].observe(when, previous, status, blocked)
+
+            # Include events before the window and transitions within a single day.
+            rows = repo.changes(db, project_id, as_of_day, None)
+            days = ((start + timedelta(days=i)).isoformat() for i in range((end - start).days + 1))
+            points = []
+            for day, records in replay(rows, days, observe):
+                buckets = tuple((code, counts[code]) for code in WORKFLOW_V1)
+                wip = sum(n for code, n in buckets if WORKFLOW_V1[code] == "active")
+                points.append(FlowDay(day, buckets, len(records), wip))
+
+            items = []
+            throughput = rework = 0
+            for issue, leaf in scope(records, None, None):
+                timeline = timelines[issue.issue_id]
+                items.append(timeline.item(issue, start, end))
+                if leaf and timeline.first_done and timeline.first_done >= start:
+                    throughput += 1
+                if leaf and timeline.last_rework and timeline.last_rework >= start:
+                    rework += 1
+            return FlowReport(project_id, start_day, as_of_day, tuple(points), tuple(items),
+                              throughput, rework)
 
     def scrum(self, project_id: int, sprint_id: int, as_of_day: str) -> "ScrumReport":
         sid = Filters(sprint_id=sprint_id).sprint_id

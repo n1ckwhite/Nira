@@ -247,3 +247,74 @@ def test_scrum_baseline_counts_only_leaves_at_start(path):
     closed = MetricsService(path).scrum(1, sid, DAY)
     assert closed.baseline_sp == closed.days[0].ideal_sp == 3
     assert closed.days[0].remaining_sp == 8
+
+
+def test_flow_daily_cohort_and_blocked_intervals(path):
+    issues = IssueService(path)
+    flow = MetricsService(path).flow
+    for _ in range(3):
+        issues.create(1, TASK)
+    issues.move(1, 1, IssueMove(expected_version=1, target="todo"))
+    issues.move(1, 2, IssueMove(expected_version=1, target="cancelled"))
+    set_day(path, NEXT)
+    issues.move(1, 1, IssueMove(expected_version=2, target="in_progress"))
+    issues.move(1, 1, IssueMove(expected_version=3, target="block", reason="Доступ"))
+    set_day(path, "2032-05-06")
+    issues.move(1, 1, IssueMove(expected_version=4, target="unblock"))
+    issues.move(1, 1, IssueMove(expected_version=5, target="code_review"))
+    issues.move(1, 1, IssueMove(expected_version=6, target="block", reason="Проверка"))
+    set_day(path, "2032-05-07")
+    pending = flow(1, DAY, "2032-05-07")
+    assert [day.wip for day in pending.days] == [0, 1, 1, 1, 1]
+    assert all(sum(dict(day.status_counts).values()) == day.scope_count == 3 for day in pending.days)
+    assert dict(pending.days[-1].status_counts)["cancelled"] == 1
+    assert pending.items[0].aging_days == pending.items[0].blocked_days == 3
+    assert pending.items[0].cycle_days is None and pending.items[2].aging_days is None
+    issues.move(1, 1, IssueMove(expected_version=7, target="unblock"))
+    issues.move(1, 1, IssueMove(expected_version=8, target="qa"))
+    set_day(path, "2032-05-08")
+    issues.move(1, 1, IssueMove(expected_version=9, target="done"))
+    report = flow(1, "2032-05-07", "2032-05-08")
+    assert [day.wip for day in report.days] == [1, 0]
+    assert report.throughput == 1 and report.rework == 0
+    item = report.items[0]
+    assert (item.lead_days, item.cycle_days, item.blocked_days, item.aging_days) == (5, 4, 3, None)
+
+
+def test_flow_reacceptance_and_historical_cohort(path):
+    issues = IssueService(path)
+    issues.create(1, TASK)
+    finish(issues, 1, 1)
+    flow = MetricsService(path).flow
+    first = flow(1, DAY, DAY)
+    assert first.items[0].lead_days == first.items[0].cycle_days == 0
+    set_day(path, NEXT)
+    issues.move(1, 1, IssueMove(expected_version=6, target="in_progress"))
+    reopened = flow(1, DAY, NEXT)
+    assert reopened.items[0].lead_days is None and reopened.items[0].aging_days == 1
+    finish(issues, 1, 7, reopened=True)
+    again = flow(1, NEXT, NEXT)
+    assert again.throughput == 0 and again.rework == 1
+    assert again.items[0].lead_days == again.items[0].cycle_days == 1
+    assert MetricsService(path).flow(1, DAY, DAY) == first
+    issues.move(1, 1, IssueMove(expected_version=10, target="in_progress"))
+    finish(issues, 1, 11, reopened=True)
+    total = flow(1, DAY, NEXT)
+    assert total.throughput == total.rework == 1
+    assert total.days[0] == first.days[0]
+    assert total.days[-1].scope_count == 1
+    assert flow(2, DAY, NEXT).items == ()
+
+
+def test_flow_empty_and_invalid_period(path):
+    flow = MetricsService(path).flow
+    empty = flow(1, DAY, DAY)
+    assert empty.throughput == empty.rework == empty.days[0].wip == 0
+    with pytest.raises(ValueError):
+        flow(1, "20320503", DAY)
+    with pytest.raises(ValueError):
+        flow(1, NEXT, DAY)
+    with pytest.raises(ValueError):
+        flow(1, DAY, NEXT)
+    with pytest.raises(NotFound):
+        flow(3, DAY, DAY)

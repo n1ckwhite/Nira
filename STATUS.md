@@ -1,10 +1,11 @@
 # Development status — architecture kit v1.4
 
-## F6 in progress (2026-12-30, NIRA-038)
+## F6 in progress (2026-12-30, NIRA-039)
 
 - Read-only MetricsService.report returns versioned project and sprint snapshots by virtual day. Uses existing history and frozen sprint snapshots. No new migration.
 - MetricsService.scrum returns the sprint goal, daily burnup and burndown, ideal line and frozen velocity. Goal achievement is not inferred.
-- make check exit 0 (232 tests + repeated smoke). Flow reports and UI pending.
+- MetricsService.flow returns daily project CFD and WIP, per-issue durations, throughput and rework.
+- make check exit 0 (236 tests + repeated smoke). Reports UI pending.
 
 ## F5 complete (2026-12-30, NIRA-036)
 

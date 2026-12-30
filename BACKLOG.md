@@ -39,7 +39,7 @@
 | NIRA-031 | F5 | DONE | Conversation persistence и Inbox | NIRA-030 | DM, участники, последовательность, read/unread, scope. |
 | NIRA-032 | F5 | DONE | Group meetings и action items | NIRA-031 | Agenda, duration, roster, transcript, minutes, capacity reserved once. |
 | NIRA-033 | F5 | DONE | Provider interface и fake LLM | NIRA-032 | Request states, bounded context, errors; offline deterministic fake. |
-| NIRA-034 | F5 | TODO | OpenRouter adapter | NIRA-033 | Env key, timeout/retry/429, validation, no transaction across network; live optional. |
+| NIRA-034 | F5 | DONE | OpenRouter adapter | NIRA-033 | Env key, timeout/retry/429, validation, no transaction across network; live optional. |
 | NIRA-035 | F5 | TODO | Role context и meeting orchestration | NIRA-034 | Scoped persona, bounded replies, participant validation, no hidden future data. |
 | NIRA-036 | F5 | TODO | Typed proposals и scenario generation | NIRA-035 | Preview, approval, stale rejection, audit, schema validation; no arbitrary code. |
 | NIRA-037 | F6 | TODO | Metric history queries | NIRA-036 | As-of scope/status snapshots, versioned definitions, empty/null. |

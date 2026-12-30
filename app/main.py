@@ -9,6 +9,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.config import Settings
 from app.core.forms import FormError, is_partial
+from app.integrations.llm.openrouter import OpenRouterProvider
 from app.integrations.llm.service import LLMService
 from app.modules.communication.meeting_routes import router as meeting_router
 from app.modules.communication.routes import router as inbox_router
@@ -21,7 +22,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.settings = settings or Settings.from_env()
 
     config = application.state.settings
-    application.state.llm = LLMService(config.database_path) if config.provider == "fake" else None
+    if config.provider == "openrouter":
+        provider = OpenRouterProvider(config.openrouter_api_key, max_retry_after=config.max_retry_after)
+        application.state.llm = LLMService(config.database_path, provider)
+    else:
+        application.state.llm = LLMService(config.database_path)
     application.state.csrf = secrets.token_urlsafe(32)
     application.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     application.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"))

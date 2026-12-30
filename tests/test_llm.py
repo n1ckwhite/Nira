@@ -1,5 +1,7 @@
+import json
 import sqlite3
 
+import httpx
 import pytest
 from pydantic import ValidationError
 
@@ -7,6 +9,7 @@ from app.config import Settings
 from app.db.connection import connect
 from app.db.migrate import migrate
 from app.db.uow import unit_of_work
+from app.integrations.llm.openrouter import OpenRouterProvider
 from app.integrations.llm.provider import FakeProvider, LLMRequest, LLMResult, ProviderError
 from app.integrations.llm.service import LLMService, RequestConflict
 from app.main import create_app
@@ -150,7 +153,7 @@ def test_no_implicit_provider_switch(path):
     LLMService(path).generate(request())
     with pytest.raises(RequestConflict):
         LLMService(path, External()).retry(request().request_id, 1)
-    assert create_app(Settings(path.parent, "dummy")).state.llm is None
+    assert create_app(Settings(path.parent, "dummy")).state.llm.provider.name == "openrouter"
 
 
 def test_saved_dm_and_delivery_are_idempotent(path):
@@ -172,3 +175,122 @@ def test_retry_rejects_mismatched_snapshot(path):
         db.execute("UPDATE llm_requests SET request_json=?", (request(role="PM").model_dump_json(),))
     with pytest.raises(RequestConflict):
         LLMService(path).retry(request().request_id, 1)
+
+
+def completion():
+    return {"model": "example/free-model", "usage": {"prompt_tokens": 15, "completion_tokens": 4},
+            "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "Готово"}}]}
+
+
+def test_openrouter_retry_and_restart(path, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", " dummy-secret ")
+    monkeypatch.setenv("NIRA_DATA_DIR", str(path.parent))
+    monkeypatch.setenv("OPENROUTER_MAX_RETRY_AFTER", "3")
+    configured = create_app().state.llm
+    assert configured.provider.max_retry_after == 3
+    assert isinstance(configured.provider, OpenRouterProvider)
+    assert "dummy-secret" not in repr(configured.provider)
+    calls, waits = [], []
+
+    def respond(req):
+        with unit_of_work(path) as db:
+            assert db.execute("SELECT status FROM llm_requests").fetchone() == ("pending",)
+        calls.append(req)
+        if len(calls) == 1:
+            return httpx.Response(429, headers={"Retry-After": "2"})
+        return httpx.Response(200, json=completion())
+
+    provider = OpenRouterProvider("dummy-secret", transport=httpx.MockTransport(respond), sleep=waits.append)
+    data = request()
+    result = LLMService(path, provider).generate(data)
+    assert result.text == "Готово" and result.provider_model == "example/free-model"
+    assert (result.usage.input_tokens, result.usage.output_tokens) == (15, 4)
+    assert configured.lookup(data.request_id) == (1, result)
+    assert waits == [2] and len(calls) == 2
+    for req in calls:
+        assert req.method == "POST" and str(req.url) == "https://openrouter.ai/api/v1/chat/completions"
+        assert req.headers["authorization"] == "Bearer dummy-secret"
+        assert 0 < req.extensions["timeout"]["read"] <= 60
+        body = json.loads(req.content)
+        assert body["model"] == "openrouter/free" and body["max_tokens"] > 0
+        system, user = body["messages"]
+        assert system["role"] == "system" and data.transcript_tail[0] not in system["content"]
+        assert user["role"] == "user" and json.loads(user["content"])["transcript_tail"] == list(data.transcript_tail)
+        assert data.request_id.encode() not in req.content and b"dummy-secret" not in req.content
+
+
+@pytest.mark.parametrize("status,expected,count", [
+    (401, "unauthorized", 1), (403, "unauthorized", 1), (302, "provider_error", 1),
+    (429, "rate_limit", 2), (503, "unavailable", 2), (408, "timeout", 1),
+    (None, "timeout", 1), (200, "invalid_response", 1), (501, "unavailable", 1),
+])
+def test_openrouter_errors_are_bounded_and_private(path, caplog, status, expected, count):
+    calls = []
+
+    def respond(req):
+        calls.append(req)
+        if status is None:
+            raise httpx.ReadTimeout("dummy-secret")
+        return httpx.Response(status, text="dummy-secret", headers={"Location": "https://example.org"})
+
+    provider = OpenRouterProvider("dummy-secret", transport=httpx.MockTransport(respond), sleep=lambda _: None)
+    result = LLMService(path, provider).generate(request())
+    assert result.error == expected and len(calls) == count
+    with connect(path) as db:
+        assert "dummy-secret" not in repr(db.execute("SELECT * FROM llm_requests").fetchall())
+    assert "dummy-secret" not in caplog.text
+
+
+@pytest.mark.parametrize("change", [
+    {"error": {"code": 401}}, {"choices": []}, {"model": None},
+    {"usage": {"prompt_tokens": -1, "completion_tokens": 2}},
+    {"choices": [{"finish_reason": "length", "message": {"role": "assistant", "content": "cut"}}]},
+    {"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "x"*4001}}]},
+])
+def test_openrouter_rejects_bad_completion(path, change):
+    transport = httpx.MockTransport(lambda req: httpx.Response(200, json=completion() | change))
+    result = LLMService(path, OpenRouterProvider("key", transport=transport)).generate(request())
+    assert result.error == "invalid_response"
+
+
+def test_openrouter_does_not_retry_before_long_delay(path):
+    def respond(req):
+        return httpx.Response(503, headers={"Retry-After": "6"})
+
+    provider = OpenRouterProvider("key", transport=httpx.MockTransport(respond),
+                                  max_retry_after=5, sleep=lambda _: pytest.fail("Retry too early"))
+    assert LLMService(path, provider).generate(request()).error == "unavailable"
+
+
+@pytest.mark.parametrize("variable,value", [
+    ("OPENROUTER_BASE_URL", "https://example.org/api/v1"),
+    ("OPENROUTER_MODEL", "paid/model"),
+    ("OPENROUTER_MAX_RETRY_AFTER", "61"),
+])
+def test_openrouter_restricts_environment(monkeypatch, variable, value):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "dummy-secret")
+    monkeypatch.setenv(variable, value)
+    with pytest.raises(ValueError) as error:
+        create_app()
+    assert "dummy-secret" not in str(error.value)
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+    assert isinstance(create_app().state.llm.provider, FakeProvider)
+
+
+@pytest.mark.parametrize("kind", ["oversized", "echo", "tool"])
+def test_openrouter_rejects_unsafe_response(path, kind):
+    def respond(req):
+        data = completion()
+        message = data["choices"][0]["message"]
+        if kind == "oversized":
+            data["padding"] = "x" * 131072
+        elif kind == "echo":
+            message["content"] = "Bearer dummy-secret"
+        else:
+            message["tool_calls"] = [{"name": "execute"}]
+        return httpx.Response(200, json=data)
+
+    provider = OpenRouterProvider("dummy-secret", transport=httpx.MockTransport(respond))
+    assert LLMService(path, provider).generate(request()).error == "invalid_response"
+    with connect(path) as db:
+        assert "dummy-secret" not in repr(db.execute("SELECT * FROM llm_requests").fetchall())

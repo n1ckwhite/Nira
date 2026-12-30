@@ -17,7 +17,7 @@ async def protected_form(request: Request) -> dict[str, str]:
     return await parse_form(request, 16)
 
 
-async def parse_form(request: Request, max_fields: int | None) -> dict[str, str]:
+async def parse_form(request: Request, max_fields: int | None, *, max_bytes: int = 65536) -> dict[str, str]:
     origin = request.headers.get("origin")
     if origin is not None and origin != str(request.base_url).rstrip("/"):
         raise FormError(403, "Недопустимый источник запроса")
@@ -25,7 +25,7 @@ async def parse_form(request: Request, max_fields: int | None) -> dict[str, str]
         raise FormError(415, "Ожидается HTML-форма")
     body = bytearray()
     async for chunk in request.stream():
-        if len(body) + len(chunk) > 65536:
+        if len(body) + len(chunk) > max_bytes:
             raise FormError(413, "Слишком большая форма")
         body.extend(chunk)
     try:

@@ -144,44 +144,49 @@ class MetricsService:
         if not isinstance(start_day, str) or date.fromisoformat(start_day).isoformat() != start_day:
             raise ValueError("Expected YYYY-MM-DD")
         with self._read(project_id, as_of_day) as db:
-            if start_day > as_of_day:
-                raise ValueError("Invalid period")
-            start, end = date.fromisoformat(start_day), date.fromisoformat(as_of_day)
-            day_count = (end - start).days + 1
-            if day_count > MAX_FLOW_DAYS:
-                raise ValueError(f"Flow period cannot exceed {MAX_FLOW_DAYS} calendar days")
-            timelines = {}
-            counts = Counter()
+            return self.flow_in_transaction(db, project_id, start_day, as_of_day)
 
-            def observe(day, iid, previous, status, blocked):
-                when = date.fromisoformat(day)
-                if previous is None:
-                    timelines[iid] = Timeline(when)
-                else:
-                    counts[previous] -= 1
-                counts[status] += 1
-                timelines[iid].observe(when, previous, status, blocked)
+    @staticmethod
+    def flow_in_transaction(db, project_id, start_day, as_of_day) -> FlowReport:
+        """Use the caller's validated report period and project snapshot."""
+        if start_day > as_of_day:
+            raise ValueError("Invalid period")
+        start, end = date.fromisoformat(start_day), date.fromisoformat(as_of_day)
+        day_count = (end - start).days + 1
+        if day_count > MAX_FLOW_DAYS:
+            raise ValueError(f"Flow period cannot exceed {MAX_FLOW_DAYS} calendar days")
+        timelines = {}
+        counts = Counter()
 
-            # Include events before the window and transitions within a single day.
-            rows = repo.changes(db, project_id, as_of_day, None)
-            days = ((start + timedelta(days=i)).isoformat() for i in range(day_count))
-            points = []
-            for day, records in replay(rows, days, observe):
-                buckets = tuple((code, counts[code]) for code in WORKFLOW_V1)
-                wip = sum(n for code, n in buckets if WORKFLOW_V1[code] == "active")
-                points.append(FlowDay(day, buckets, len(records), wip))
+        def observe(day, iid, previous, status, blocked):
+            when = date.fromisoformat(day)
+            if previous is None:
+                timelines[iid] = Timeline(when)
+            else:
+                counts[previous] -= 1
+            counts[status] += 1
+            timelines[iid].observe(when, previous, status, blocked)
 
-            items = []
-            throughput = rework = 0
-            for issue, leaf in scope(records, None, None):
-                timeline = timelines[issue.issue_id]
-                items.append(timeline.item(issue, start, end))
-                if leaf and timeline.first_done and timeline.first_done >= start:
-                    throughput += 1
-                if leaf and timeline.last_rework and timeline.last_rework >= start:
-                    rework += 1
-            return FlowReport(project_id, start_day, as_of_day, tuple(points), tuple(items),
-                              throughput, rework)
+        # Include events before the window and transitions within a single day.
+        rows = repo.changes(db, project_id, as_of_day, None)
+        days = ((start + timedelta(days=i)).isoformat() for i in range(day_count))
+        points = []
+        for day, records in replay(rows, days, observe):
+            buckets = tuple((code, counts[code]) for code in WORKFLOW_V1)
+            wip = sum(n for code, n in buckets if WORKFLOW_V1[code] == "active")
+            points.append(FlowDay(day, buckets, len(records), wip))
+
+        items = []
+        throughput = rework = 0
+        for issue, leaf in scope(records, None, None):
+            timeline = timelines[issue.issue_id]
+            items.append(timeline.item(issue, start, end))
+            if leaf and timeline.first_done and timeline.first_done >= start:
+                throughput += 1
+            if leaf and timeline.last_rework and timeline.last_rework >= start:
+                rework += 1
+        return FlowReport(project_id, start_day, as_of_day, tuple(points), tuple(items),
+                          throughput, rework)
 
     def scrum(self, project_id: int, sprint_id: int, as_of_day: str) -> "ScrumReport":
         sid = Filters(sprint_id=sprint_id).sprint_id

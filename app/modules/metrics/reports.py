@@ -83,7 +83,7 @@ def report_context(path, pid, sid, query):
             db.row_factory = Row
             db.execute("BEGIN")
             context.update(evm=earned_value(db, pid, end), money=money)
-        flow = service.flow(pid, start, end)
+            flow = service.flow_in_transaction(db, pid, start, end)
         context.update(flow=flow, statuses=STATUSES, peak=max(d.scope_count for d in flow.days))
     else:
         try:

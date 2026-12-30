@@ -160,6 +160,12 @@ class BudgetService:
             if not repo.record_expense(db, pid, values):
                 raise Conflict("Расход с таким номером уже зарегистрирован с другими данными.")
 
+    def baseline_size(self, pid):
+        if not self.path.is_file():
+            raise NotFound
+        with connect(self.path) as db:
+            return repo.baseline_size(db, pid)
+
     def value_baseline(self, pid, data, *, expected_day):
         with unit_of_work(self.path) as db:
             check_project(db, pid)

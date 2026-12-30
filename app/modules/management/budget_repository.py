@@ -102,6 +102,14 @@ def day_capacity(db, day):
     return json.loads(row[0]).get("capacity", []) if row else []
 
 
+def baseline_size(db, pid):
+    return db.execute("""
+        SELECT COUNT(*) FROM gantt_items WHERE project_id=? AND revision=(
+            SELECT MAX(revision) FROM gantt_baselines WHERE project_id=?
+        )
+    """, (pid, pid)).fetchone()[0]
+
+
 def pending_baseline(db, pid):
     row = db.execute("""
         SELECT revision FROM gantt_baselines WHERE project_id=? ORDER BY revision DESC LIMIT 1

@@ -126,3 +126,59 @@ def test_evm_upgrade(tmp_path):
         assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
     with connect(path) as db:
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+
+@pytest.mark.anyio
+async def test_day_conflict_preserves_only_matching_revision(budget):
+    app = create_app(Settings(budget.path.parent))
+    url = "/projects/1/budget/evm"
+    data = VALUES | dict(csrf=app.state.csrf, expected_day=DAY)
+    SimulationService(budget.path).advance(1, DAY, "close")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1") as c:
+        response = await c.post(url, data=data, headers={"HX-Request": "true"})
+        assert response.status_code == 409
+        assert 'value="100,01"' in response.text and 'value="50"' in response.text
+        assert 'name="expected_day" value="2032-05-04"' in response.text
+        PlanningService(budget.path).capture_baseline(1, dict(expected_version=4))
+        response = await c.post(url, data=data)
+        assert response.status_code == 409 and 'value="100,01"' not in response.text
+
+
+@pytest.mark.anyio
+async def test_large_valuation(budget):
+    with connect(budget.path) as db:
+        db.execute("""WITH RECURSIVE ids(n) AS (VALUES(3) UNION ALL SELECT n+1 FROM ids WHERE n<4000)
+                      INSERT INTO issues(id,project_id,number,workflow_id,state_id,title,type,priority,rank)
+                      SELECT n,1,n,workflow_id,state_id,title,type,priority,n
+                      FROM ids CROSS JOIN issues WHERE issues.id=1""")
+        db.execute("""INSERT INTO gantt_items SELECT 1,1,id,?,?,0,0 FROM issues WHERE id>2""", (DAY, DAY))
+    app = create_app(Settings(budget.path.parent))
+    data = {f"value_{i}": "100,01" for i in range(1, 4001)}
+    data.update(csrf=app.state.csrf, expected_day=DAY, revision="1")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1") as c:
+        url = "/projects/1/budget/evm"
+        assert (await c.post(url, data=data | dict(value_1="1"*250000))).status_code == 413
+        response = await c.post(url, data=data)
+        assert len(response.request.content) > 65536
+        assert response.status_code == 303
+    assert budget.report(1)["evm"]["metrics"]["bac"] == 4000 * 10001
+
+
+def test_report_reads_flow_and_evm_from_same_snapshot(budget, monkeypatch):
+    from starlette.datastructures import QueryParams
+    from app.modules.metrics import reports
+
+    budget.value_baseline(1, VALUES, expected_day=DAY)
+    with connect(budget.path) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+    original = reports.earned_value
+
+    def concurrent_move(*args):
+        result = original(*args)
+        IssueService(budget.path).move(1, 1, IssueMove(expected_version=1, target="todo"))
+        return result
+
+    monkeypatch.setattr(reports, "earned_value", concurrent_move)
+    context = reports.report_context(budget.path, 1, None, QueryParams())
+    assert context["evm"]["rows"][0]["status"] == "backlog"
+    assert dict(context["flow"].days[-1].status_counts)["backlog"] == 2

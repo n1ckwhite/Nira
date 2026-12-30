@@ -9,6 +9,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
 from app.core.forms import FormData, is_partial
+from app.modules.company.service import CompanyService, InvalidMembership
 from app.modules.planning.domain import InvalidDependency, InvalidPackage
 from app.modules.planning.service import PlanningService
 
@@ -583,6 +584,57 @@ def gantt_baseline(request: Request, project_id: str, data: FormData, revision: 
     url = f"/projects/{pid}/gantt?revision={revision}"
     if is_partial(request):
         response = gantt_page(request, pid, revision)
+        response.headers["HX-Replace-Url"] = url
+        return response
+    return RedirectResponse(url, status_code=303)
+
+
+def team_page(request, pid, scope, role, employee=None, status=200, error=None, values=None, action=None):
+    service = CompanyService(request.app.state.settings.database_path)
+    eid = identifier(employee) if employee not in (None, "new") else None
+    context = service.team(pid, scope, role, eid)
+    query = urlencode({"scope": scope, "role": role})
+    context.update(partial=is_partial(request), page="team", csrf=request.app.state.csrf, query=query,
+                   error=error, errors={}, action=action, values=values or {}, employee=employee)
+    return templates.TemplateResponse(request=request, name="pages/team.html", context=context,
+                                      status_code=status, headers={"Cache-Control": "no-store", "Vary": "HX-Request"})
+
+
+@router.get("/projects/{project_id}/team", response_class=HTMLResponse)
+def team(request: Request, project_id: str, scope: str = "project", role: str = "", employee: str | None = None):
+    return team_page(request, identifier(project_id), scope, role, employee)
+
+
+@router.post("/projects/{project_id}/team/{action}")
+def team_command(request: Request, project_id: str, action: str, data: FormData,
+                 scope: str = "project", role: str = ""):
+    pid = identifier(project_id)
+    service = CompanyService(request.app.state.settings.database_path)
+    service.validate_filters(scope, role)
+    employee = data.get("employee_id") if action == "edit" else None
+    if action == "create":
+        employee = "new"
+    try:
+        service.apply(pid, action, data)
+    except InvalidMembership as exc:
+        return team_page(request, pid, scope, role, status=422, error=str(exc))
+    except StaleVersion:
+        return team_page(request, pid, scope, role, employee, 409, "Компания изменилась. Проверьте текущие данные.",
+                         data if action == "create" else None)
+    except ValidationError as exc:
+        labels = {"name": "название или имя", "role": "роль", "seniority": "уровень", "persona": "характер",
+                  "skills": "компетенции", "rate": "ставку", "productivity": "продуктивность",
+                  "morale": "настрой", "fatigue": "коэффициент усталости", "expected_version": "версию"}
+        invalid = [e["loc"][0] for e in exc.errors()]
+        fields = dict.fromkeys(labels.get(field, "поля формы") for field in invalid)
+        if "employee_id" in invalid:
+            employee = None
+        if "expected_version" in invalid:
+            data.pop("expected_version", None)
+        return team_page(request, pid, scope, role, employee, 422, "Проверьте " + ", ".join(fields) + ".", data, action)
+    url = f"/projects/{pid}/team?" + urlencode({"scope": scope, "role": role})
+    if is_partial(request):
+        response = team_page(request, pid, scope, role)
         response.headers["HX-Replace-Url"] = url
         return response
     return RedirectResponse(url, status_code=303)

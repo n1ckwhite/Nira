@@ -29,7 +29,7 @@
 | NIRA-021 | F3 | DONE | WBS и оценки | NIRA-020 | Отдельное дерево, no cycles, leaf aggregation, expert/analog/three-point estimates. |
 | NIRA-022 | F3 | DONE | Dependencies и CPM | NIRA-021 | DAG, FS, float и critical paths; fixture из METRICS. |
 | NIRA-023 | F3 | DONE | Gantt и baseline | NIRA-022, NIRA-019 | План/факт, зависимости, milestone, критический путь; historical baseline. |
-| NIRA-024 | F4 | TODO | Company, roles и employee profiles | NIRA-023, NIRA-017, NIRA-018 | Роли, характеристики, ставки, project membership, сохранение. |
+| NIRA-024 | F4 | DONE | Company, roles и employee profiles | NIRA-023, NIRA-017, NIRA-018 | Роли, характеристики, ставки, project membership, сохранение. |
 | NIRA-025 | F4 | TODO | Calendar и shared capacity | NIRA-024 | Отпуска, встречи, overtime, несколько проектов; единицы минут. |
 | NIRA-026 | F4 | TODO | Scenario schema и готовый SaaS | NIRA-025 | Валидируемый versioned JSON, seed, preview, offline instantiation. |
 | NIRA-027 | F4 | TODO | Atomic day runner | NIRA-026 | Идемпотентность, stale day, rollback, restart и snapshot. |

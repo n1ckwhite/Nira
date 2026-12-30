@@ -43,3 +43,9 @@ INTEGER PK; human issue key UNIQUE(project_id, number). FK enabled on every conn
 
 ## Migrations and backup
 Numbered immutable SQL files, schema_migrations(version, checksum, applied_at). Apply each in an explicit transaction; avoid sqlite3 executescript implicit commit surprises (runner must deliberately control transaction). Reject checksum mismatch and DB newer than app. Back up before migration via SQLite backup API (not copying active WAL database blindly). Test clean install and upgrade from prior fixture; restore to separate path, integrity_check and foreign_key_check. No destructive migration without approval and tested backup.
+
+## Сотрудники и команды (017)
+
+Справочник компании общий для проектов рабочего пространства. Профиль хранит роль F09, уровень, навыки, описание характера и целочисленные проценты. Продуктивность 60–140 и коэффициент работоспособности с учётом усталости 50–100 соответствуют диапазонам SIMULATION. Для обоих 100 означает множитель 1. Настрой 0–100 хранится отдельно. Ставка в рублях за час вводится с точностью до двух знаков и хранится в копейках за час без округления.
+
+Создание сотрудника включает его в текущий проект. Участие действует с joined_event до left_event, порядок определяется ID события. Повторное вступление открывает новую запись. Деактивация доступна после выхода из всех команд. Даты берутся из domain_events. Версионирование описано в [ADR-0005](adr/0005-company-version.md).

@@ -1543,3 +1543,146 @@ async def test_gantt_preserves_selected_revision_on_errors(web, headers):
     empty = await browser.post(form, headers=headers, data=token | {"expected_version": 6})
     assert empty.status_code == 422 and f'href="{selected}" aria-current="page"' in empty.text
     assert "Добавьте задачи в план CPM" in empty.text
+
+
+PROFILE = dict(name="Тест <QA>", role="QA Lead", seniority="Senior", skills="API, SQL, API",
+               persona="Любит примеры <script>", rate="1234,05", productivity=110, morale=80, fatigue=95)
+
+
+async def test_team_shared_profile_membership_and_restart(web):
+    browser, token, settings = web
+    for key in ("PM", "OTHER"):
+        await browser.post("/projects", data=token | PROJECT | {"key": key})
+    team = "/projects/1/team"
+    other = "/projects/2/team"
+    assert team in (await browser.get("/projects/1")).text
+    assert "Создать компанию" in (await browser.get(team)).text
+    assert (await browser.post(team + "/company", data={**token, "expected_version": 1, "name": "Студия"})).status_code == 303
+    created = await browser.post(team + "/create", headers=HX, data={**token, **PROFILE, "expected_version": 2})
+    assert created.status_code == 200 and "<html" not in created.text
+    assert "Тест &lt;QA&gt;" in created.text and "1234,05" in created.text
+    assert "API, SQL, API" not in created.text and "API, SQL" in created.text
+    assert "Тест &lt;QA&gt;" not in (await browser.get(other)).text
+    assert "Тест &lt;QA&gt;" in (await browser.get(other + "?scope=company")).text
+    target = {**token, "employee_id": 1, "expected_version": 3}
+    assert (await browser.post(team + "/join", data=target)).status_code == 422
+    assert (await browser.post(other + "/join", data=target)).status_code == 303
+    invalid = await browser.post(team + "/edit", headers=HX, data={**target, **PROFILE, "rate": "1.555"})
+    assert invalid.status_code == 422
+    assert 'name="expected_version" value="3"' in invalid.text.split("<dialog")[1]
+    stale = await browser.post(team + "/edit", headers=HX, data={**target, **PROFILE, "rate": "1"})
+    assert stale.status_code == 409 and 'value="1234,05"' in stale.text
+    updated = {**target, **PROFILE, "expected_version": 4, "rate": "0.01", "role": "BE"}
+    assert (await browser.post(team + "/edit", data=updated)).status_code == 303
+    assert "Тест &lt;QA&gt;" not in (await browser.get(other + "?role=QA")).text
+    assert (await browser.post(team + "/leave", data=target | {"expected_version": 5})).status_code == 303
+    async with client(settings) as restarted:
+        assert "Тест &lt;QA&gt;" not in (await restarted.get(team)).text
+        page = await restarted.get(other + "?employee=1")
+        assert "Студия" in page.text and "0,01" in page.text and "&lt;script&gt;" in page.text
+        assert 'value="BE" selected' in page.text
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT rate_kopecks FROM employees").fetchall() == [(1,)]
+        assert db.execute("SELECT project_id FROM project_members WHERE left_event IS NULL").fetchall() == [(2,)]
+        assert db.execute("SELECT count(*) FROM domain_events WHERE event_type LIKE 'company.%'").fetchone() == (5,)
+
+
+async def test_team_validation_history_and_atomicity(web):
+    browser, token, settings = web
+    await browser.post("/projects", data=token | PROJECT)
+    team = "/projects/1/team"
+    first = token | {"expected_version": 1}
+    assert (await browser.post(team + "/company", data={"name": "X", "expected_version": 1})).status_code == 403
+    assert (await browser.post(team + "/create", data=first | PROFILE)).status_code == 422
+    assert (await browser.post(team + "/company", data=first | {"name": "X"})).status_code == 303
+    create = token | PROFILE | {"expected_version": 2}
+    for invalid in ({"role": "unknown"}, {"name": " "}, {"rate": "-1"}, {"rate": "1.005"},
+                    {"rate": "92233720368547758.08"}, {"productivity": 141}, {"morale": "9.0"},
+                    {"fatigue": 49}, {"skills": "A" * 81}, {"workspace_id": 2}):
+        response = await browser.post(team + "/create", headers=HX, data=create | invalid)
+        assert response.status_code == 422 and "<dialog" in response.text and 'role="alert"' in response.text
+    assert (await browser.post(team + "/create?scope=bad", headers=HX, data=create)).status_code == 404
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT COUNT(*) FROM employees").fetchone() == (0,)
+        db.execute("""CREATE TRIGGER fail_member BEFORE INSERT ON project_members
+                      BEGIN SELECT RAISE(ABORT, 'membership failed'); END""")
+        with pytest.raises(sqlite3.IntegrityError, match="membership failed"):
+            await browser.post(team + "/create", data=create)
+        db.execute("DROP TRIGGER fail_member")
+        assert not db.execute("SELECT * FROM employees").fetchall()
+        assert not db.execute("SELECT * FROM domain_events WHERE event_type='company.create'").fetchall()
+    assert (await browser.post(team + "/create", data=create)).status_code == 303
+    assert (await browser.post(team + "/create", data=create)).status_code == 409
+    assert (await browser.get(team + "?employee=999")).status_code == 404
+
+    async def change(action, version, status=200, eid=1):
+        response = await browser.post(team + "/" + action + "?scope=company", headers=HX,
+                                      data={**token, "expected_version": version, "employee_id": eid})
+        assert response.status_code == status
+        return response.text
+
+    await change("join", 3, 422, 999)
+    await change("deactivate", 3, 422)
+    await change("leave", 3)
+    await change("leave", 4, 422)
+    assert "Неактивен" in await change("deactivate", 4)
+    await change("join", 5, 422)
+    await change("activate", 5)
+    await change("join", 6)
+    with connect(settings.database_path) as db:
+        rows = db.execute("SELECT joined_event,left_event FROM project_members ORDER BY joined_event").fetchall()
+        assert len(rows) == 2 and rows[0][0] < rows[0][1] < rows[1][0] and rows[1][1] is None
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+
+async def test_company_upgrade_restore_and_workspace_boundary(tmp_path):
+    from app.db.migrate import MIGRATIONS
+
+    scripts = tmp_path / "previous"
+    scripts.mkdir()
+    for script in sorted(MIGRATIONS.glob("*.sql"))[:16]:
+        (scripts / script.name).write_bytes(script.read_bytes())
+    settings = Settings(tmp_path)
+    migrate(settings.database_path, scripts)
+    async with client(settings) as browser:
+        page = await browser.get("/projects")
+        token = {"csrf": re.search('name="csrf" value="([^"]+)"', page.text)[1]}
+        await browser.post("/projects", data=token | PROJECT)
+        before = set(tmp_path.glob("*.bak"))
+        script = MIGRATIONS / "017_company.sql"
+        (scripts / script.name).write_bytes(script.read_bytes())
+        migrate(settings.database_path, scripts)
+        backup, = set(tmp_path.glob("*.bak")) - before
+        with connect(backup) as source, connect(tmp_path / "restore.db") as restored:
+            source.backup(restored)
+            assert restored.execute("SELECT key FROM projects").fetchall() == [("PM",)]
+            assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+            assert not restored.execute("PRAGMA foreign_key_check").fetchall()
+        team = "/projects/1/team"
+        await browser.post(team + "/company", data={**token, "expected_version": 1, "name": "X"})
+        with connect(settings.database_path) as db:
+            db.execute("INSERT INTO workspaces(id,name) VALUES (2,'OTHER')")
+            db.execute("INSERT INTO companies(workspace_id,name,version) VALUES (2,'OTHER',2)")
+            db.execute("""INSERT INTO employees(workspace_id,name,role,seniority,persona,rate_kopecks,
+                          productivity,morale,fatigue) VALUES (2,'PRIVATE','QA','Junior','',0,100,100,100)""")
+        assert "PRIVATE" not in (await browser.get(team + "?scope=company")).text
+        assert (await browser.get(team + "?employee=1")).status_code == 404
+        data = token | {"employee_id": 1, "expected_version": 2}
+        assert (await browser.post(team + "/join", data=data)).status_code == 422
+        assert (await browser.post(team + "/edit", data=data | PROFILE)).status_code == 422
+
+
+async def test_team_role_catalog_and_rate_boundaries(web):
+    from app.modules.company.schemas import ROLES
+
+    browser, token, settings = web
+    await browser.post("/projects", data=token | PROJECT)
+    team = "/projects/1/team"
+    await browser.post(team + "/company", data={**token, "expected_version": 1, "name": "X"})
+    for version, role in enumerate(ROLES, 2):
+        data = {**token, **PROFILE, "expected_version": version, "role": role,
+                "rate": "0" if version == 2 else "92233720368547758.07"}
+        assert (await browser.post(team + "/create", data=data)).status_code == 303
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT COUNT(DISTINCT role),MIN(rate_kopecks),MAX(rate_kopecks) FROM employees").fetchone() == (
+            18, 0, 2**63 - 1)

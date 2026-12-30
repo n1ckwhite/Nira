@@ -1,0 +1,92 @@
+{% extends "layouts/base.html" %}
+{% set base = '/projects/' ~ project.id ~ '/team' %}
+{% block title %}Команда{% endblock %}
+{% macro command(operation, label, person=none) %}
+{% set url = base ~ '/' ~ operation ~ '?' ~ query %}
+<form class="sprint-action" method="post" action="{{ url }}" hx-post="{{ url }}" hx-disabled-elt="find button">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="expected_version" value="{{ values.get('expected_version', company.version) if operation == action else company.version }}">
+  {% if person %}<input type="hidden" name="employee_id" value="{{ person.id }}">{% endif %}
+  {% if caller is defined %}{{ caller() }}{% endif %}
+  <button{% if operation in ('leave', 'deactivate') %} class="secondary"{% endif %}>{{ label }}</button>
+</form>
+{% endmacro %}
+{% macro profile_link(id, label) %}
+{% set url = base ~ '?' ~ query ~ '&employee=' ~ id %}
+<a href="{{ url }}" data-issue="team-{{ id }}" hx-get="{{ url }}" hx-push-url="false">{{ label }}</a>
+{% endmacro %}
+{% block content %}
+<div class="backlog-heading">
+  <h1>Команда · {{ project.key }}</h1>
+  {% if company.name %}{{ profile_link('new', 'Добавить сотрудника') }}{% endif %}
+</div>
+{% if error and (not employee or not company.name) %}<p role="alert">{{ error }}</p>{% endif %}
+<section>
+  {% if company.name %}<h2>{{ company.name }}</h2><details{% if action == 'company' %} open{% endif %}><summary>Изменить название компании</summary>
+  {% else %}<h2>Компания для всех проектов</h2>{% endif %}
+  {% call command('company', 'Сохранить название' if company.name else 'Создать компанию') %}
+    <label>Название компании<input name="name" required maxlength="120" value="{{ values.name if action == 'company' else company.name or '' }}"></label>
+  {% endcall %}
+  {% if company.name %}</details>{% endif %}
+</section>
+{% if company.name %}
+<form method="get" class="backlog-controls" action="{{ base }}">
+  <label>Участники<select name="scope">
+    <option value="project">Проект {{ project.key }}</option>
+    <option value="company"{% if scope == 'company' %} selected{% endif %}>Вся компания</option>
+  </select></label>
+  <label>Роль<select name="role"><option value="">Все роли</option>
+    {% for item in roles %}<option{% if role == item %} selected{% endif %}>{{ item }}</option>{% endfor %}
+  </select></label>
+  <button>Показать</button>
+</form>
+<section tabindex="0" aria-label="Сотрудники">
+  {% if people %}
+  <table class="backlog-table">
+    <thead><tr><th>Сотрудник</th><th>Роль</th><th>Проекты</th><th>Компетенции</th><th>₽/час</th><th>Статус</th><th>Команда {{ project.key }}</th></tr></thead>
+    <tbody>
+    {% for p in people %}
+    <tr>
+      <td>{{ profile_link(p.id, p.name) }} · №{{ p.id }}</td>
+      <td>{{ p.role }}<br>{{ p.seniority }}</td>
+      <td>{% for id, key in p.projects.items() %}<a href="/projects/{{ id }}/team">{{ key }}</a> {% else %}—{% endfor %}</td>
+      <td>{{ p.skills or '—' }}</td><td>{{ p.rate }}</td><td>{{ 'Активен' if p.active else 'Неактивен' }}</td>
+      <td>{% if project.id in p.projects %}{{ command('leave', 'Исключить из проекта', p) }}
+          {% elif p.active %}{{ command('join', 'Включить в проект', p) }}{% else %}—{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% elif role %}<p>Сотрудников с выбранной ролью нет.</p>
+  {% elif scope == 'project' %}<p>В проекте пока нет участников. <a href="{{ base }}?scope=company">Выбрать из компании</a></p>
+  {% else %}<p>В компании пока нет сотрудников.</p>{% endif %}
+</section>
+{% if employee %}
+  {% if partial %}
+  <dialog class="issue-drawer" aria-label="Профиль сотрудника" data-number="team-{{ employee }}">
+    <button class="secondary" type="button" data-close-drawer autofocus>Закрыть</button>
+  {% else %}<section><a href="{{ base }}?{{ query }}">К списку</a>{% endif %}
+  <h2>{{ 'Профиль №' ~ current.id if current else 'Новый сотрудник' }}</h2>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  <p>{{ 'Изменения профиля действуют во всех проектах.' if current else 'Сотрудник войдёт в команду ' ~ project.key ~ '. Используйте вымышленные данные.' }}</p>
+  {% set v = values or current or {} %}
+  {% call command('edit' if current else 'create', 'Сохранить профиль' if current else 'Добавить в команду', current) %}
+    <label>Имя<input name="name" required maxlength="120" value="{{ v.name }}"></label>
+    <label>Роль<select name="role" required><option value="">Выберите роль</option>
+      {% for item in roles %}<option value="{{ item }}"{% if v.role == item %} selected{% endif %}>{{ item }}</option>{% endfor %}
+    </select></label>
+    <label>Уровень<input name="seniority" required maxlength="60" value="{{ v.seniority }}"></label>
+    <label>Компетенции через запятую<input name="skills" maxlength="500" value="{{ v.skills }}"></label>
+    <label>Ставка, ₽/час<input name="rate" inputmode="decimal" required placeholder="0,00" value="{{ v.rate }}"></label>
+    {% for field, label, low, high in [('productivity','Продуктивность',60,140),('morale','Настрой',0,100),('fatigue','Коэффициент работоспособности с учётом усталости',50,100)] %}
+    <label>{{ label }}, % ({{ low }}–{{ high }})<input type="number" name="{{ field }}" required min="{{ low }}" max="{{ high }}" value="{{ v.get(field, 100) }}"></label>
+    {% endfor %}
+    <label>Характер и стиль общения<textarea name="persona" maxlength="1000">{{ v.persona }}</textarea></label>
+  {% endcall %}
+  {% if current and not current.projects %}
+    {{ command('deactivate' if current.active else 'activate', 'Деактивировать профиль' if current.active else 'Активировать профиль', current) }}
+  {% endif %}
+  {% if partial %}</dialog>{% else %}</section>{% endif %}
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -1,5 +1,10 @@
 # Development status — architecture kit v1.4
 
+## F4 in progress (2026-12-30, NIRA-024)
+
+- Migration 017 adds a shared company directory, 18 roles, employee profiles, hourly rates and project membership history. Team is available from project navigation.
+- Targeted pytest exit 0 (4). make check exit 0 (85 tests + repeated smoke). Temporary upgrade from 016, restore, rollback, restart and cross-workspace checks passed. Headless Chrome verified HTMX creation and validation, desktop light and 390px dark profile. Astra and Python 3.10 unverified.
+
 ## F3 complete (2026-12-30, NIRA-023)
 
 - Migration 016 adds versioned CPM dates, milestones and critical FS edges. Gantt compares a chosen version to the current plan and issue history, with independent phase approval dates. Weekdays only until company calendar integration (ADR-0004).

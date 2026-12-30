@@ -1,6 +1,6 @@
 # Latest checkpoint
 
 - 2026-12-30 · task/NIRA-035, local only, no push. NIRA-035 DONE, F5 in progress.
-- app/modules/communication/replies.py coordinates scoped DM and meeting replies. See app/templates/pages/_reply.html, docs/AI.md and docs/adr/0013-dialogue-rounds.md. Existing migration 025 required. No schema change.
-- tests/test_llm.py and tests/integration/test_projects.py targeted exit 0 (14). make check exit 0 (203 + repeated smoke). Chrome offline checks for inbox and meetings at 375/1220 px, both themes, addressed HTMX reply. FastAPI telemetry deprecation warning. Live OpenRouter, Astra and Python 3.10 unverified.
+- FIX NIRA-035 P1/P2. app/modules/communication/replies.py checks the full saved snapshot before retry and inside delivery. Changed context requires a new question. HTMX retries preserve the composer in app/templates/pages/inbox.html and meetings.html. See docs/AI.md. No schema change.
+- tests/test_llm.py and tests/integration/test_projects.py regression selection failed before fix (5, exit 1), passed after (5, exit 0), including Chrome DM and meeting drafts. make check exit 0 (208 + repeated smoke). FastAPI telemetry deprecation warning. Live OpenRouter, Astra and Python 3.10 unverified.
 - No local blocker. Next NIRA-036, typed proposals and scenario generation.

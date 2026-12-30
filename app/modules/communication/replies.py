@@ -65,31 +65,37 @@ class Turn:
 class ReplyService:
     llm: LLMService
 
-    def _next(self, db, cid, *, context=False):
+    def _next(self, db, cid):
         db.row_factory = Row
         day = projects.virtual_date(db)
         rows = repo.recent(db, cid, day)
         index = next((i for i, row in enumerate(rows[:4]) if not row["speaker"]), None)
         if index is None or rows[index]["virtual_date"] != day:
-            return None, None
+            return None, None, None
         source = rows[index]
         plan = json.loads(source["payload"]).get("replies")
         if not plan or plan["provider"] != self.llm.provider.name or index >= len(plan["turns"]):
-            return None, None
+            return None, None, None
         delivered = [[row["speaker"], row["command_id"]] for row in reversed(rows[:index])]
         if delivered != plan["turns"][:index]:
-            return None, None
+            return None, None, None
         speaker, request_id = plan["turns"][index]
         person = repo.character(db, cid, speaker)
         if not person or not repo.active(db, person["project"], speaker):
-            return None, None
+            return None, None, None
         meeting = person["dm_employee_id"] is None
         if meeting and (person["state"] != "open" or person["day"] != day):
-            return None, None
+            return None, None, None
         if not meeting and speaker != person["dm_employee_id"]:
-            return None, None
+            return None, None, None
         turn = Turn(source["command_id"], speaker, request_id, person["project"], meeting, person["name"])
-        return turn, build_request(db, request_id, person, speaker, rows) if context else None
+        request = build_request(db, request_id, person, speaker, rows)
+        saved = repo.reply_status(db, request_id)
+        # A retry reuses the original snapshot, even for an already generated answer.
+        # Recheck it under the delivery write lock as well as before calling the provider.
+        if saved and saved["request_json"] != request.model_dump_json():
+            return None, None, None
+        return turn, request, saved
 
     def status(self, cid):
         if not cid:
@@ -97,10 +103,9 @@ class ReplyService:
         with session(self.llm.path) as db:
             if not repo.available(db, 25):
                 return None
-            turn, _ = self._next(db, cid)
+            turn, _, row = self._next(db, cid)
             if turn:
-                row = repo.reply_status(db, turn.request_id)
-                state, attempt = tuple(row) if row else ("waiting", 0)
+                state, attempt = (row["status"], row["attempt"]) if row else ("waiting", 0)
                 return dict(name=turn.name, request_id=turn.request_id, state=state, attempt=attempt,
                             meeting=turn.meeting)
 
@@ -119,7 +124,7 @@ class ReplyService:
             return
         for _ in range(3):
             with session(self.llm.path, version=25) as db:
-                turn, request = self._next(db, cid, context=True)
+                turn, request, _ = self._next(db, cid)
             if not turn or (source and turn.source != source):
                 return
             source = turn.source
@@ -136,7 +141,7 @@ class ReplyService:
             if result.status != "succeeded":
                 return
             with session(self.llm.path, version=25, write=True) as db:
-                current, _ = self._next(db, cid)
+                current, _, _ = self._next(db, cid)
                 if current != turn:
                     return
                 repo.append(db, turn.project, cid, turn.speaker, result.text, turn.request_id)

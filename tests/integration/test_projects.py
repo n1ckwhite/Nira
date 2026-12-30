@@ -2478,19 +2478,7 @@ async def test_group_meeting(web):
 
 
 async def test_meeting_minutes_draft_survives_send(web, tmp_path):
-    import shutil
-    import socket
-    import subprocess
-    import threading
-    from pathlib import Path
-
-    import uvicorn
     from fastapi.responses import HTMLResponse
-
-    chrome = (shutil.which("chromium") or shutil.which("google-chrome")
-              or "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-    if not Path(chrome).is_file():
-        pytest.skip("Chrome or Chromium required for HTMX regression")
 
     browser, token, settings = web
     await calendar_setup(browser, token, settings)
@@ -2536,22 +2524,7 @@ async def test_meeting_minutes_draft_survives_send(web, tmp_path):
         };
         </script>""")
 
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        sock.listen()
-        server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
-        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
-        thread.start()
-        try:
-            result = subprocess.run([
-                chrome, "--headless", "--no-first-run", "--disable-background-networking",
-                f"--user-data-dir={tmp_path / 'chrome'}", "--virtual-time-budget=5000", "--dump-dom",
-                f"http://127.0.0.1:{sock.getsockname()[1]}/draft-test",
-            ], capture_output=True, text=True, timeout=30, check=True)
-            assert "<title>draft-saved</title>" in result.stdout
-        finally:
-            server.should_exit = True
-            thread.join(timeout=5)
+    check_draft_in_chrome(app, tmp_path)
     page = await browser.get(url)
     assert "Итоги" in page.text and "Решение" in page.text
 
@@ -2619,3 +2592,88 @@ async def test_dm_failure_retry_after_restart(web, monkeypatch):
     with connect(settings.database_path) as db:
         assert db.execute("SELECT attempt,status FROM llm_requests").fetchall() == [(2, "succeeded")]
         assert db.execute("SELECT speaker FROM messages ORDER BY seq").fetchall() == [(0,), (1,)]
+
+
+def check_draft_in_chrome(app, tmp_path):
+    import shutil
+    import socket
+    import subprocess
+    import threading
+    from pathlib import Path
+
+    import uvicorn
+
+    chrome = (shutil.which("chromium") or shutil.which("google-chrome")
+              or "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    if not Path(chrome).is_file():
+        pytest.skip("Chrome or Chromium required for HTMX regression")
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen()
+        server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        thread.start()
+        try:
+            result = subprocess.run([
+                chrome, "--headless", "--no-first-run", "--disable-background-networking",
+                f"--user-data-dir={tmp_path / 'chrome'}", "--virtual-time-budget=5000", "--dump-dom",
+                f"http://127.0.0.1:{sock.getsockname()[1]}/draft-test",
+            ], capture_output=True, text=True, timeout=30, check=True)
+            assert "<title>draft-saved</title>" in result.stdout
+        finally:
+            server.should_exit = True
+            thread.join(timeout=5)
+
+@pytest.mark.parametrize("meeting", [False, True])
+async def test_retry_keeps_composer(web, tmp_path, monkeypatch, meeting):
+    from fastapi.responses import HTMLResponse
+    from app.integrations.llm.provider import FakeProvider
+
+    browser, token, settings = web
+    await calendar_setup(browser, token, settings)
+    url = "/inbox?project=1&employee=1"
+    send = "/inbox/send?project=1&employee=1"
+    if meeting:
+        created = await browser.post("/meetings/new/1", data=token | dict(
+            title="План", agenda="Объём", day="2032-05-03", start="10:00",
+            minutes=30, expected_version=4, member_1="on"))
+        url = created.headers["location"]
+        send = url + "/send"
+
+    def timeout(self, request):
+        raise TimeoutError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(FakeProvider, "generate", timeout)
+        sent = await browser.post(send, data=token | dict(body="Вопрос", command_id="d"*32), headers=HX)
+        assert "не удалось получить ответ" in sent.text
+    app = create_app(settings)
+
+    @app.get("/draft-test")
+    async def draft_test():
+        return HTMLResponse(f'<iframe width="1200" src="{url}"></iframe>' + """
+        <script>
+        window.onload = () => {
+          const doc = document.querySelector("iframe").contentDocument;
+          const field = name => doc.querySelector('[name="' + name + '"]');
+          if (field("recipient")) field("recipient").value = "1";
+          field("body").value = "Черновик";
+          doc.addEventListener("htmx:afterSettle", () => {
+            if (field("body").value !== "Черновик" || field("request_id") ||
+                (field("recipient") && field("recipient").value !== "1")) return;
+            doc.querySelector("[data-theme-toggle]").click();
+            document.querySelector("iframe").width = 375;
+            doc.addEventListener("htmx:afterSettle", () => {
+              if (!field("body").value && doc.body.textContent.includes("Черновик"))
+                document.title = "draft-saved";
+            }, {once: true});
+            field("body").form.requestSubmit();
+          }, {once: true});
+          field("request_id").form.requestSubmit();
+        };
+        </script>""")
+
+    check_draft_in_chrome(app, tmp_path)
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT speaker FROM messages ORDER BY seq").fetchall() == [(0,), (1,), (0,), (1,)]

@@ -181,5 +181,5 @@ def own_tasks(db, project, speaker, day):
 
 
 def reply_status(db, request_id):
-    return db.execute("""SELECT status,attempt FROM llm_requests
+    return db.execute("""SELECT status,attempt,request_json FROM llm_requests
                          WHERE workspace_id=? AND request_id=?""", (WORKSPACE, request_id)).fetchone()

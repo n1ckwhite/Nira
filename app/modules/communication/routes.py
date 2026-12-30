@@ -25,12 +25,12 @@ def selection(request):
     return target
 
 
-def render(request, target, status=200, error=None, draft=""):
+def render(request, target, status=200, error=None, draft="", preserve_draft=False):
     filter_by = request.query_params.get("filter", "all")
     context = ConversationService(request.app.state.settings.database_path).inbox(**target, filter_by=filter_by)
     llm = request.app.state.llm
     cid = (context["thread"] or {}).get("id")
-    context.update(reply=ReplyService(llm).status(cid), external=llm.provider.name == "openrouter")
+    context.update(preserve_draft=preserve_draft, reply=ReplyService(llm).status(cid), external=llm.provider.name == "openrouter")
     context.update(partial=is_partial(request), page="inbox", csrf=request.app.state.csrf,
                    command_id=token_hex(16), query=str(request.query_params), error=error, draft=draft)
     return templates.TemplateResponse(request=request, name="pages/inbox.html", context=context,
@@ -69,12 +69,13 @@ def update(request: Request, action: str, data: FormData):
         error = {"send": "Проверьте форму. Сообщение должно содержать от 1 до 4000 символов.",
                  "retry": "Обновите диалог и проверьте запрос.",
                  "read": "Проверьте отметку прочтения."}[action]
-        return render(request, target, 422, error, data.get("body", ""))
+        return render(request, target, 422, error, data.get("body", ""), preserve_draft=action == "retry")
     except StaleVersion:
-        return render(request, target, 409, "Форма уже отправлена. Проверьте историю диалога.", data.get("body", ""))
+        return render(request, target, 409, "Форма уже отправлена. Проверьте историю диалога.",
+                      data.get("body", ""), preserve_draft=action == "retry")
     url = "/inbox?" + str(request.query_params)
     if not is_partial(request) and not draft:
         return RedirectResponse(url, status_code=303)
-    response = render(request, target, draft=draft)
+    response = render(request, target, draft=draft, preserve_draft=action == "retry")
     response.headers["HX-Replace-Url"] = url
     return response

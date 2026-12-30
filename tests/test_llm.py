@@ -455,3 +455,57 @@ def test_saved_answer_delivered_once_after_rollback(path):
     with connect(path) as db:
         assert db.execute("SELECT attempt FROM llm_requests").fetchall() == [(1,)]
         assert db.execute("SELECT speaker FROM messages ORDER BY seq").fetchall() == [(0,), (0,), (1,)]
+
+
+@pytest.mark.parametrize("stage", ["failed", "in_flight", "saved"])
+def test_reply_rechecks_visibility(path, stage):
+    from app.modules.communication.meetings import MeetingService
+    from app.modules.communication.replies import ReplyService
+    from app.modules.projects.service import StaleVersion
+
+    with connect(path) as db:
+        db.execute("UPDATE issues SET title='Внутренняя задача' WHERE id=1")
+        db.execute("INSERT INTO issue_stages VALUES (1,1,1,'in_progress',1,60,60,100)")
+
+    def restrict():
+        with connect(path) as db:
+            db.execute("UPDATE employees SET role='Customer' WHERE id=?", (1 if stage == "failed" else 2,))
+
+    calls = []
+
+    class PrivateReply(FakeProvider):
+        def generate(self, request):
+            calls.append(request)
+            if stage == "failed":
+                raise TimeoutError
+            if stage == "in_flight":
+                restrict()
+            return LLMResult(status="succeeded", provider_model=self.name, text="Внутренняя задача")
+
+    replies = ReplyService(LLMService(path, PrivateReply()))
+    if stage == "failed":
+        cid = ConversationService(path).send(1, 1, "Статус?", "b"*32, provider="fake")
+    else:
+        meeting = MeetingService(path)
+        cid = meeting.create(1, [1, 2], dict(title="План", agenda="Объём", minutes=30,
+                                             day="2032-05-03", start="09:00", expected_version=5))
+        meeting.send(cid, dict(body="Статус?", command_id="b"*32), provider="fake", recipient=1)
+    if stage == "saved":
+        with connect(path) as db:
+            db.execute("CREATE TRIGGER stop_delivery BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT,'stop'); END")
+        with pytest.raises(sqlite3.IntegrityError):
+            replies.run(cid)
+        with connect(path) as db:
+            db.execute("DROP TRIGGER stop_delivery")
+    else:
+        replies.run(cid)
+    assert "Внутренняя задача" in calls[0].model_dump_json()
+    if stage != "in_flight":
+        status = replies.status(cid)
+        restrict()
+        with pytest.raises(StaleVersion):
+            replies.retry(cid, dict(request_id=status["request_id"], attempt="1"), meeting=stage == "saved")
+    assert len(calls) == 1
+    assert replies.status(cid) is None
+    with connect(path) as db:
+        assert not db.execute("SELECT 1 FROM messages WHERE speaker<>0").fetchone()

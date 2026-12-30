@@ -6,7 +6,8 @@
 {%- endmacro %}
 {% macro form(kind, label, item=None) %}
   {% set url = '/meetings/' ~ meeting.id ~ '/' ~ kind %}
-  <form{% if kind == "close" %} id="close-{{ meeting.id }}"{% endif %} method="post" action="{{ url }}" hx-post="{{ url }}" hx-disabled-elt="find button">
+  <form{% if kind == "close" %} id="close-{{ meeting.id }}"{% elif kind == "send" %} id="meeting-compose-{{ meeting.id }}"{% if action == "retry" %} hx-preserve{% endif %}{% endif %}
+        method="post" action="{{ url }}" hx-post="{{ url }}" hx-disabled-elt="find button">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     {% if kind not in ('send', 'close') %}<input type="hidden" name="expected_version" value="{{ meeting.version }}">{% endif %}
     {% if item %}<input type="hidden" name="item" value="{{ item.id }}">{% endif %}

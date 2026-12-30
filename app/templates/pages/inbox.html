@@ -62,7 +62,8 @@
     {% if can_send %}
     {% set retry_url = '/inbox/retry?' ~ query %}
     {% include "pages/_reply.html" %}
-    <form method="post" action="/inbox/send?{{ query }}" hx-post="/inbox/send?{{ query }}" hx-disabled-elt="find button">
+    <form id="dm-compose-{{ thread.project }}-{{ thread.employee }}"{% if preserve_draft %} hx-preserve{% endif %}
+          method="post" action="/inbox/send?{{ query }}" hx-post="/inbox/send?{{ query }}" hx-disabled-elt="find button">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="command_id" value="{{ command_id }}">
       <label>Сообщение<textarea id="reply" name="body" rows="3" maxlength="4000" required>{{ draft }}</textarea></label>

@@ -2377,8 +2377,13 @@ async def test_inbox_upgrade_atomicity_and_membership(tmp_path):
         assert (await browser.get("/inbox")).status_code == 404
         before = set(tmp_path.glob("*.bak"))
         migrate(path)
-        backup, = set(tmp_path.glob("*.bak")) - before
-        with connect(backup) as source, connect(tmp_path / "restore.db") as restored:
+        backups = set(tmp_path.glob("*.bak")) - before
+        versions = {}
+        for backup in backups:
+            with connect(backup) as source:
+                versions[source.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]] = backup
+        assert sorted(versions) == [22, 23]
+        with connect(versions[22]) as source, connect(tmp_path / "restore.db") as restored:
             source.backup(restored)
             assert restored.execute("SELECT MAX(version) FROM schema_migrations").fetchone() == (22,)
             assert restored.execute("SELECT COUNT(*) FROM project_members").fetchone() == (2,)

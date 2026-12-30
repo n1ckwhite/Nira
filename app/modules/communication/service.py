@@ -32,25 +32,26 @@ def find_contact(rows, project, employee):
     return next((r for r in rows if (r["project"], r["employee"]) == (project, employee)), None)
 
 
+@contextmanager
+def session(path, *, write=False, version=23):
+    if not path.is_file():
+        raise NotFound
+    with (unit_of_work if write else connect)(path) as db:
+        if not write:
+            db.execute("BEGIN")
+        if not repo.available(db, version):
+            raise NotFound
+        yield db
+
+
 @dataclass(frozen=True)
 class ConversationService:
     path: Path
 
-    @contextmanager
-    def _session(self, *, write=False):
-        if not self.path.is_file():
-            raise NotFound
-        with (unit_of_work if write else connect)(self.path) as db:
-            if not write:
-                db.execute("BEGIN")
-            if not repo.available(db):
-                raise NotFound
-            yield db
-
     def inbox(self, project=None, employee=None, event=None, filter_by="all"):
         if filter_by not in INBOX_FILTERS:
             raise NotFound
-        with self._session() as db:
+        with session(self.path) as db:
             db.row_factory = Row
             day = projects.virtual_date(db)
             people = repo.contacts(db)
@@ -80,7 +81,7 @@ class ConversationService:
     def _append(self, project, employee, speaker, body, command_id):
         message = Message(body=body, command_id=command_id)
         body = message.body
-        with self._session(write=True) as db:
+        with session(self.path, write=True) as db:
             current = repo.conversation(db, project, employee)
             previous = repo.previous(db, command_id)
             if previous:
@@ -93,7 +94,7 @@ class ConversationService:
             repo.append(db, project, cid, speaker, body, command_id)
 
     def read(self, project, employee, through):
-        with self._session(write=True) as db:
+        with session(self.path, write=True) as db:
             current = repo.conversation(db, project, employee)
             if not current:
                 raise NotFound
@@ -105,7 +106,7 @@ class ConversationService:
             projects.audit(db, project, "conversation.read", dict(conversation_id=cid, through=through))
 
     def read_event(self, event):
-        with self._session(write=True) as db:
+        with session(self.path, write=True) as db:
             db.row_factory = Row
             notices = repo.notifications(db, projects.virtual_date(db))
             item = next((n for n in notices if n["event_id"] == event), None)

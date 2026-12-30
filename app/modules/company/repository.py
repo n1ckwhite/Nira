@@ -1,3 +1,4 @@
+from .capacity import CapacityError
 from .schemas import rubles
 
 
@@ -97,6 +98,11 @@ def set_workday(db, workspace, day, minutes):
 
 def set_entry(db, workspace, eid, day, kind, pid, start, minutes):
     slot = (workspace, eid, day, kind, pid, start)
+    if kind == "meeting":
+        current = db.execute("""SELECT * FROM capacity_entries WHERE workspace_id=? AND employee_id=?
+                             AND day=? AND kind=? AND project_id=? AND start_minute=?""", slot).fetchone()
+        if current and dict(current).get("meeting_id"):
+            raise CapacityError("Общую встречу можно отменить только на странице встречи.")
     db.execute("""DELETE FROM capacity_entries WHERE workspace_id=? AND employee_id=? AND day=?
                   AND kind=? AND project_id IS ? AND start_minute=?""", slot)
     if minutes:
@@ -119,7 +125,30 @@ def next_overtime_day(db, workspace, after):
                       (workspace, after)).fetchone()[0]
 
 
+def reserve_meeting(db, workspace, mid, pid, members, day, start, minutes):
+    db.executemany("""INSERT INTO capacity_entries
+        (workspace_id,employee_id,day,kind,project_id,start_minute,minutes,meeting_id)
+        VALUES (?,?,?,'meeting',?,?,?,?)""",
+        [(workspace, eid, day, pid, start, minutes, mid) for eid in members])
+
+
+def release_meeting(db, workspace, mid):
+    db.execute("DELETE FROM capacity_entries WHERE workspace_id=? AND meeting_id=?", (workspace, mid))
+    bump_version(db, workspace)
+
+
 def upcoming_meetings(db, workspace, day):
+    if db.execute("SELECT 1 FROM schema_migrations WHERE version=24").fetchone():
+        return [dict(row) for row in db.execute("""
+            SELECT c.project_id,p.key,c.day,c.start_minute,c.minutes,c.meeting_id,
+                   COALESCE(m.title,e.name) AS name,COUNT(*) OVER () AS total
+            FROM capacity_entries c JOIN projects p ON p.id=c.project_id
+            JOIN employees e ON e.id=c.employee_id LEFT JOIN meetings m ON m.id=c.meeting_id
+            WHERE c.workspace_id=? AND c.kind='meeting' AND c.day>=? AND e.active=1
+              AND (m.state IS NULL OR m.state='open')
+            GROUP BY c.meeting_id,CASE WHEN c.meeting_id IS NULL THEN c.rowid END
+            ORDER BY c.day,c.start_minute,c.project_id,MIN(c.employee_id) LIMIT 5
+        """, (workspace, day))]
     return [dict(row) for row in db.execute("""
         SELECT c.project_id,p.key,c.day,c.start_minute,c.minutes,e.name,COUNT(*) OVER () AS total
         FROM capacity_entries c JOIN projects p ON p.id=c.project_id

@@ -226,3 +226,19 @@ def daily_capacity(db, workspace, day, minutes):
     entries = repo.entries(db, workspace, day, day)
     return [dict(employee_id=eid, **capacity(minutes, entries.get((day, eid), [])))
             for eid in repo.active_employees(db, workspace)]
+
+
+def reserve_meeting(db, mid, pid, members, day, start, minutes, version):
+    """Validate all participants against the same company calendar before inserting any slots."""
+    workspace = projects.WORKSPACE
+    if repo.company(db, workspace)["version"] != version:
+        raise StaleVersion
+    workday = repo.workdays(db, workspace, day, day).get(day, default_minutes(calendar_date(day)))
+    if day < projects.virtual_date(db) or start + minutes > 1440:
+        raise CapacityError("Выберите текущую или будущую дату и время в пределах суток.")
+    rows = repo.entries(db, workspace, day, day)
+    slot = dict(kind="meeting", start_minute=start, minutes=minutes)
+    for eid in members:
+        capacity(workday, [*rows.get((day, eid), []), slot])
+    repo.reserve_meeting(db, workspace, mid, pid, members, day, start, minutes)
+    repo.bump_version(db, workspace)

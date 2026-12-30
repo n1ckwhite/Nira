@@ -119,7 +119,7 @@ def test_day_upgrade_and_restore(tmp_path):
             assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
             assert not restored.execute("PRAGMA foreign_key_check").fetchall()
             assert restored.execute("SELECT seed FROM scenario_instances").fetchone() == (26001,)
-    assert sorted(versions) == [19, 20, 21, 22]
+    assert sorted(versions) == [19, 20, 21, 22, 23]
     assert SimulationService(path).advance(1, DAY, "upgrade").to_day == "2032-05-04"
 
 
@@ -350,3 +350,80 @@ def test_execution_retries_wip_after_lower_ranked_issue_leaves(path):
     assert first["code"] == "code_review"
     assert first["work"]["stages"]["code_review"]["remaining"] == 95
     assert len(first["work"]["logs"]) == 1
+
+
+def test_meeting_capacity_rollback_cancel_and_day(path):
+    from app.modules.communication.meetings import MeetingService
+    from app.modules.company.capacity import CapacityError
+
+    service = MeetingService(path)
+    company = CompanyService(path)
+    sim = SimulationService(path)
+    plan = dict(title="План", agenda="Объём", minutes=60, day=DAY, start="09:00", expected_version=5)
+    future = service.create(1, [1, 2], plan | dict(day="2032-05-04"))
+    with pytest.raises(StaleVersion):
+        service.send(future, dict(body="Рано", command_id="1"*32))
+    with pytest.raises(StaleVersion):
+        service.update(future, "close", dict(expected_version=1, minutes_text="Итог"))
+    with pytest.raises(CapacityError):
+        company.schedule(1, "2032-05-04", 1, "meeting", dict(start="09:00", minutes=0, expected_version=6))
+    assert sim.home()["meeting_count"] == 1
+    assert sim.home()["meetings"][0]["meeting_id"] == future
+    service.update(future, "cancel", dict(expected_version=1))
+    assert sim.home()["meeting_count"] == 0
+    assert company.availability(2, "2032-05-04")["meeting"] == 0
+    company.schedule(1, DAY, 2, "meeting", dict(start="09:00", minutes=30, expected_version=7))
+    with pytest.raises(CapacityError):
+        service.create(1, [1, 2], plan | dict(expected_version=8))
+    assert company.availability(1, DAY)["meeting"] == 0
+    assert company.availability(2, DAY)["meeting"] == 30
+    assert len(service.page()["meetings"]) == 1
+    mid = service.create(1, [1, 2], plan | dict(start="10:00", expected_version=8))
+    service.send(mid, dict(body="План", command_id="2"*32))
+    service.receive(mid, 1, "Принято", "3"*32)
+    service.receive(mid, 2, "Согласовано", "4"*32)
+    service.update(mid, "close", dict(expected_version=4, minutes_text="Итог"))
+    service.update(mid, "edit", dict(expected_version=5, minutes_text="Новый итог"))
+    assert service.page(mid)["meeting"]["minutes_text"] == "Новый итог"
+    sim.advance(1, DAY, "meeting")
+    with connect(path) as db:
+        snapshot = json.loads(db.execute("SELECT payload FROM simulation_daily_snapshots").fetchone()[0])
+        assert [(p["meeting"], p["available"]) for p in snapshot["capacity"]] == [(60, 420), (90, 390), (0, 480)]
+        assert db.execute("SELECT COUNT(*) FROM capacity_entries WHERE meeting_id=?", (mid,)).fetchone() == (2,)
+
+
+def test_meeting_upgrade_keeps_dm_history(tmp_path):
+    from app.modules.communication.meetings import MeetingService
+    from app.modules.communication.service import ConversationService
+
+    scripts = tmp_path / "previous"
+    scripts.mkdir()
+    for script in sorted(MIGRATIONS.glob("*.sql"))[:23]:
+        (scripts / script.name).write_bytes(script.read_bytes())
+    path = tmp_path / "workspace.db"
+    migrate(path, scripts)
+    seed(path)
+    dm = ConversationService(path)
+    dm.receive(1, 1, 1, "Прочитано", "a"*32)
+    dm.read(1, 1, 1)
+    dm.receive(1, 1, 1, "Новое", "b"*32)
+    before = dm.inbox(1, 1)
+    backups = set(tmp_path.glob("*.bak"))
+    migrate(path)
+    backup, = set(tmp_path.glob("*.bak")) - backups
+    assert ConversationService(backup).inbox(1, 1) == dm.inbox(1, 1) == before
+    group = MeetingService(path)
+    plan = dict(title="План", agenda="Объём", minutes=60, day=DAY, start="09:00", expected_version=5)
+    with connect(path) as db:
+        db.execute("""CREATE TRIGGER reject_meeting BEFORE INSERT ON domain_events
+                      WHEN NEW.event_type='meeting.created' BEGIN SELECT RAISE(ABORT,'rollback'); END""")
+        with pytest.raises(sqlite3.IntegrityError):
+            group.create(1, [1, 2], plan)
+        assert not db.execute("SELECT 1 FROM capacity_entries").fetchall()
+        assert db.execute("SELECT COUNT(*) FROM conversations").fetchone() == (1,)
+        db.execute("DROP TRIGGER reject_meeting")
+    mid = group.create(1, [1, 2], plan)
+    with pytest.raises(StaleVersion):
+        group.receive(mid, 1, "Новое", "b"*32)
+    group.receive(mid, 1, "Встреча", "c"*32)
+    assert dm.inbox(1, 1) == before

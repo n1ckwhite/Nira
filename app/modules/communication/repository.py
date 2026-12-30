@@ -90,5 +90,51 @@ def mark_notification(db, event, audit):
     db.execute("INSERT INTO notification_reads(event_id,read_event) VALUES (?,?)", (event, audit))
 
 
-def available(db):
-    return db.execute("SELECT 1 FROM schema_migrations WHERE version=23").fetchone() is not None
+def available(db, version):
+    return db.execute("SELECT 1 FROM schema_migrations WHERE version=?", (version,)).fetchone() is not None
+
+
+def meetings(db, mid=None):
+    rows = db.execute("""SELECT m.*,p.key FROM meetings m JOIN projects p ON p.id=m.project_id
+                         WHERE m.workspace_id=? AND (? IS NULL OR m.id=?)
+                         ORDER BY m.state='open' DESC,m.day DESC,m.start_minute DESC,m.id DESC""",
+                      (WORKSPACE, mid, mid))
+    return [dict(row) for row in rows]
+
+
+def roster(db, mid):
+    return {row["id"]: dict(row) for row in db.execute("""
+        SELECT e.id,e.name,e.role FROM conversation_participants cp
+        JOIN employees e ON e.id=cp.employee_id
+        WHERE cp.workspace_id=? AND cp.conversation_id=? ORDER BY e.name,e.id""", (WORKSPACE, mid))}
+
+
+def create_meeting(db, pid, members, plan, start):
+    mid = db.execute("INSERT INTO conversations(workspace_id,project_id) VALUES (?,?)",
+                     (WORKSPACE, pid)).lastrowid
+    db.executemany("""INSERT INTO conversation_participants
+                      (workspace_id,project_id,conversation_id,speaker,employee_id) VALUES (?,?,?,?,?)""",
+                   [(WORKSPACE, pid, mid, eid, eid or None) for eid in [0, *members]])
+    db.execute("""INSERT INTO meetings(id,workspace_id,project_id,title,agenda,day,start_minute,minutes)
+                  VALUES (?,?,?,?,?,?,?,?)""",
+               (mid, WORKSPACE, pid, plan.title, plan.agenda, plan.day, start, plan.minutes))
+    return mid
+
+
+def revise(db, mid, state, minutes_text, decisions):
+    db.execute("""UPDATE meetings SET state=?,minutes_text=?,decisions=?,version=version+1
+                  WHERE workspace_id=? AND id=?""", (state, minutes_text, decisions, WORKSPACE, mid))
+
+
+def actions(db, mid):
+    return [dict(row) for row in db.execute("SELECT * FROM action_items WHERE meeting_id=? ORDER BY id", (mid,))]
+
+
+def propose(db, mid, item):
+    return db.execute("""INSERT INTO action_items(meeting_id,summary,owner,due) VALUES (?,?,?,?)""",
+                      (mid, item.summary, item.owner, item.due)).lastrowid
+
+
+def transition(db, mid, item, before, after):
+    return db.execute("UPDATE action_items SET status=? WHERE meeting_id=? AND id=? AND status=?",
+                      (after, mid, item, before)).rowcount

@@ -60,27 +60,31 @@ class ScenarioService:
         if data.keys() != {"preview"}:
             raise InvalidScenario
         scenario, raw = load_saas()
-        workspace = projects.WORKSPACE
         with unit_of_work(self.path) as db:
-            state = context(db, scenario, raw)
-            if data["preview"] != state["preview"] or state["existing"]:
-                raise StaleVersion
-            day = state["virtual_date"]
-            projects.initialize_workspace(db, day)
-            pid = create_project(db, scenario.project).id
-            current = state["company"]
-            if not current["name"]:
-                command = Company(name=scenario.company, expected_version=current["version"])
-                record_command(db, pid, current, "company", command)
-            employees = []
-            for profile in scenario.team:
-                result = record_command(db, pid, company.company(db, workspace), "create", profile)
-                employees.append(result["employee_id"])
-            issues = [create_issue(db, pid, issue).id for issue in scenario.backlog]
-            event = projects.audit(db, pid, "scenario.created", dict(schema_version=scenario.schema_version,
-                                   seed=scenario.seed, employees=employees, issues=issues))
-            repo.save_instance(db, workspace, pid, scenario, raw, day, event)
-            return pid
+            return instantiate_scenario(db, scenario, raw, data["preview"])
+
+
+def instantiate_scenario(db, scenario, raw, preview):
+    workspace = projects.WORKSPACE
+    state = context(db, scenario, raw)
+    if preview != state["preview"] or state["existing"]:
+        raise StaleVersion
+    day = state["virtual_date"]
+    projects.initialize_workspace(db, day)
+    pid = create_project(db, scenario.project).id
+    current = state["company"]
+    if not current["name"]:
+        command = Company(name=scenario.company, expected_version=current["version"])
+        record_command(db, pid, current, "company", command)
+    employees = []
+    for profile in scenario.team:
+        result = record_command(db, pid, company.company(db, workspace), "create", profile)
+        employees.append(result["employee_id"])
+    issues = [create_issue(db, pid, issue).id for issue in scenario.backlog]
+    event = projects.audit(db, pid, "scenario.created", dict(schema_version=scenario.schema_version,
+                           seed=scenario.seed, employees=employees, issues=issues))
+    repo.save_instance(db, workspace, pid, scenario, raw, day, event)
+    return pid
 
 
 @dataclass(frozen=True)

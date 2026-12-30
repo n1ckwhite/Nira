@@ -183,3 +183,41 @@ def own_tasks(db, project, speaker, day):
 def reply_status(db, request_id):
     return db.execute("""SELECT status,attempt,request_json FROM llm_requests
                          WHERE workspace_id=? AND request_id=?""", (WORKSPACE, request_id)).fetchone()
+
+
+def proposal_state(db, mid):
+    return dict(db.execute("""
+        SELECT w.state_version AS expected_state_version, w.virtual_date AS expected_day,
+               COALESCE(c.version,1) AS expected_company_version, m.version AS expected_meeting_version,
+               p.version AS expected_project_version
+        FROM workspaces w LEFT JOIN companies c ON c.workspace_id=w.id
+        LEFT JOIN meetings m ON m.workspace_id=w.id AND m.id=?
+        LEFT JOIN projects p ON p.workspace_id=w.id AND p.id=m.project_id
+        WHERE w.id=?""", (mid, WORKSPACE)).fetchone())
+
+
+def save_proposal(db, request_id, kind, mid, state):
+    db.execute("""INSERT INTO llm_proposals(workspace_id,request_id,kind,meeting_id,expected_state_version,
+                  expected_day,expected_company_version,expected_meeting_version,expected_project_version)
+                  VALUES (:workspace,:rid,:kind,:mid,:expected_state_version,:expected_day,
+                          :expected_company_version,:expected_meeting_version,:expected_project_version)""",
+               dict(state, workspace=WORKSPACE, rid=request_id, kind=kind, mid=mid))
+
+
+def proposal(db, request_id):
+    return db.execute("""SELECT p.*,r.provider,r.result_json,d.project_id FROM llm_proposals p
+                         JOIN llm_requests r USING(workspace_id,request_id)
+                         LEFT JOIN domain_events d ON d.id=p.decision_event AND d.workspace_id=p.workspace_id
+                         WHERE p.workspace_id=? AND p.request_id=?""", (WORKSPACE, request_id)).fetchone()
+
+
+def proposal_history(db, mid):
+    return db.execute("""SELECT request_id,status,created_at FROM llm_proposals
+                         WHERE workspace_id=? AND meeting_id IS ?
+                         ORDER BY created_at DESC,rowid DESC LIMIT 30""", (WORKSPACE, mid)).fetchall()
+
+
+def record_decision(db, request_id, status, event):
+    db.execute("""UPDATE llm_proposals SET status=?,decision_event=?,decided_at=CURRENT_TIMESTAMP
+                  WHERE workspace_id=? AND request_id=? AND status='pending'""",
+               (status, event, WORKSPACE, request_id))

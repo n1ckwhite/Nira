@@ -12,6 +12,7 @@ from app.core.forms import FormError, is_partial
 from app.integrations.llm.openrouter import OpenRouterProvider
 from app.integrations.llm.service import LLMService
 from app.modules.communication.meeting_routes import router as meeting_router
+from app.modules.communication.proposal_routes import router as proposal_router
 from app.modules.communication.routes import router as inbox_router
 from app.modules.projects.routes import router
 from app.modules.projects.service import NotFound
@@ -33,6 +34,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(router)
     application.include_router(inbox_router)
     application.include_router(meeting_router)
+    application.include_router(proposal_router)
 
     @application.exception_handler(FormError)
     @application.exception_handler(NotFound)

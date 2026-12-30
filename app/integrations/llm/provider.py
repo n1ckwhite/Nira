@@ -1,3 +1,4 @@
+import json
 from typing import Annotated, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -21,7 +22,7 @@ class LLMRequest(Payload):
     visible_context: tuple[Text, ...] = Field(default=(), max_length=64)
     transcript_tail: tuple[Text, ...] = Field(default=(), max_length=32)
     summary: str = Field(default="", max_length=4000, pattern=r"^[^\x00]*$")
-    response_schema: Literal["text"] = "text"
+    response_schema: Literal["text", "scenario_v1", "suggest_action_item"] = "text"
 
     @model_validator(mode="after")
     def bounded(self):
@@ -67,9 +68,28 @@ class Provider(Protocol):
     def generate(self, request: LLMRequest) -> LLMResult: ...
 
 
+def sample(schema, day="2032-05-03", key="PORTAL", brief="Портал заявок"):
+    if schema == "scenario_v1":
+        return dict(schema_version=1, seed=36, start_day=day, company="Студия Маяк",
+                    project=dict(key=key, name=brief[:120],
+                                 methodology="Kanban", goal=brief),
+                    team=[dict(name=name, role=role, seniority="Middle", rate="1500",
+                               productivity=100, morale=80, fatigue=100)
+                          for name, role in (("Лира", "BE"), ("Тай", "FE"), ("Ива", "QA"))],
+                    backlog=[dict(type="Task", priority="High", title="Уточнить критерии приёмки")])
+    if schema == "suggest_action_item":
+        return dict(type="suggest_action_item", owner=0, due=day,
+                    summary="Проверить выполнение решений встречи")
+
+
 class FakeProvider:
     name = "fake"
 
     def generate(self, request: LLMRequest) -> LLMResult:
+        if request.response_schema != "text":
+            return LLMResult(status="succeeded", provider_model=self.name,
+                             text=json.dumps(sample(request.response_schema, request.visible_context[0],
+                                                    "SIM" + request.request_id[:6].upper(), request.summary),
+                                             ensure_ascii=False))
         return LLMResult(status="succeeded", provider_model=self.name,
                          text=f"[Офлайн · имитация] {request.role}: предлагаю уточнить следующий шаг.")

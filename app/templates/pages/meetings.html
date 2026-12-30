@@ -119,6 +119,7 @@
       {% if closed %}
       <section>
         <h2>Поручения</h2>
+        <a href="/proposals?meeting={{ meeting.id }}">Предложить поручение по протоколу</a>
         {% for item in items %}
         <article>
           <strong>{{ item.summary }}</strong>

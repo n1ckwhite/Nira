@@ -1,0 +1,82 @@
+{% extends "layouts/base.html" %}
+{% set title = "Поручение по протоколу" if mid else "Генерация сценария" %}
+{% set url = "/proposals?meeting=" ~ mid if mid else "/proposals" %}
+{% set labels = {"pending":"На рассмотрении", "approved":"Подтверждено", "rejected":"Отклонено"} %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="backlog-heading">
+  <h1>{{ title }}</h1>
+  {% if mid %}<a href="/meetings/{{ mid }}">Вернуться к встрече</a>
+  {% else %}<a href="/projects">Все проекты</a>{% endif %}
+</div>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if request_id %}
+<div class="columns">
+  <section>
+    {% if mid %}<h2>{{ meeting.title }}</h2><p>{{ meeting.minutes_text }}</p><p>{{ meeting.decisions }}</p>{% endif %}
+    {% if external %}
+    <p>В OpenRouter будут переданы {{ "название встречи, фрагменты протокола, имена и номера доступных участников" if mid else "описание сценария" }} и виртуальная дата. Используйте только вымышленные данные.</p>
+    {% else %}<p>Офлайн · имитация по шаблону. Данные остаются на устройстве.</p>{% endif %}
+    <form method="post" action="{{ url }}" hx-post="{{ url }}" hx-disabled-elt="find button">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="request_id" value="{{ request_id }}">
+      {% if not mid %}
+      <label>Опишите проект, команду и цель<textarea name="brief" required maxlength="1000" rows="5">{{ brief }}</textarea></label>
+      {% endif %}
+      <button>Получить предварительный вариант</button>
+    </form>
+    <p>Изменения вступят в силу после подтверждения.</p>
+  </section>
+  <section>
+    <h2>Последние предложения</h2>
+    {% for row in history %}
+    <p><a href="/proposals/{{ row.request_id }}">{{ labels[row.status] }} · {{ row.created_at }} UTC</a></p>
+    {% else %}<p>Предложений пока нет.</p>{% endfor %}
+  </section>
+</div>
+{% else %}
+{% if proposal %}
+<p>{{ "Офлайн · имитация" if proposal.provider == "fake" else "OpenRouter" }} · {{ labels[proposal.status] }}</p>
+{% if proposal.status == "approved" and not mid %}
+<p><a href="/projects/{{ proposal.project_id }}">Открыть созданный проект</a></p>
+{% endif %}
+{% if stale %}<p role="alert">Предложение устарело. Запросите новый вариант.</p>
+{% elif scenario %}
+<h2>{{ scenario.project.name }}</h2>
+<p>{{ scenario.project.goal }}</p>
+<p>{{ scenario.project.key }} · {{ scenario.project.methodology }} · Старт {{ virtual_date }} · Версия {{ scenario.schema_version }} · Seed {{ scenario.seed }}</p>
+<div class="columns">
+  <section><h2>Бэклог</h2>
+    <ol>{% for issue in scenario.backlog %}<li>{{ issue.title }} · {{ issue.type }} · {{ issue.priority }}<p>{{ issue.description }}</p></li>{% endfor %}</ol>
+    <p>Событийных правил в сценарии — {{ scenario.rules|length }}.</p>
+  </section>
+  <section><h2>Команда</h2>
+    <p>{{ "Сотрудники будут добавлены в компанию" if company.name else "Будет создана компания" }} «{{ company.name or scenario.company }}».</p>
+    {% for member in scenario.team %}
+    <article><strong>{{ member.name }} · {{ member.seniority }} {{ member.role }}</strong>
+      <p>{{ '%d,%02d'|format(member.rate_kopecks // 100, member.rate_kopecks % 100) }} ₽/час · Продуктивность {{ member.productivity }} · Мораль {{ member.morale }} · Усталость {{ member.fatigue }}</p>
+      <p>{{ member.skills }} {{ member.persona }}</p>
+    </article>
+    {% endfor %}
+  </section>
+</div>
+{% elif item %}
+<h2>{{ meeting.title }}</h2>
+<p>{{ item.summary }}</p>
+<p>Ответственный — {{ owner }} · Срок {{ item.due }}</p>
+<p>После подтверждения поручение перейдёт в работу.</p>
+{% endif %}
+{% if proposal.status == "pending" %}
+<div class="backlog-controls">
+  {% for action, label in [("approve", "Подтвердить"), ("reject", "Отклонить")] if not stale or action == "reject" %}
+  <form method="post" action="/proposals/{{ proposal.request_id }}/{{ action }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button{% if action == "reject" %} class="secondary"{% endif %}>{{ label }}</button>
+  </form>
+  {% endfor %}
+</div>
+{% endif %}
+{% endif %}
+<p><a href="{{ url }}">Новый запрос и история предложений</a></p>
+{% endif %}
+{% endblock %}

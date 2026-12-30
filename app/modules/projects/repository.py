@@ -7,7 +7,7 @@ from .schemas import IssueCreate, ProjectCreate
 WORKSPACE = 1
 
 
-def initialize_workspace(db: Connection, today: str) -> None:
+def initialize_workspace(db: Connection, today: str | None) -> None:
     db.execute("""INSERT INTO workspaces(id, name, virtual_date) VALUES (?, 'NIRA', ?)
                   ON CONFLICT(id) DO UPDATE SET virtual_date=excluded.virtual_date
                   WHERE workspaces.virtual_date IS NULL""", (WORKSPACE, today))

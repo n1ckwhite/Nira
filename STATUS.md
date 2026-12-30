@@ -1,11 +1,12 @@
 # Development status — architecture kit v1.4
 
-## F5 in progress (2026-12-30, NIRA-035)
+## F5 complete (2026-12-30, NIRA-036)
 
 - Migration 023 adds project DMs, participants, ordered messages and read state. /inbox lists conversations and visible simulation events. DM sends trigger one reply.
 - Migration 024 adds /meetings, shared calendar reservations, ordered transcripts, editable minutes, decisions and action item review.
 - Migration 025 adds persisted LLM request states and manual retry. Offline fake available through app.state.llm without a key. OpenRouter adapter enabled with a key, tested via HTTPX MockTransport. Live smoke not run. Meeting questions support a selected speaker or up to three sequential replies. Failed and interrupted rounds can resume while the saved request still matches the visible context.
-- make check exit 0 (208 tests + repeated smoke). Astra and Python 3.10 unverified.
+- Migration 026 links approved or rejected scenario and meeting proposals to validated requests. Preview survives restart. Stale approvals fail before effects. Chrome offline generation and approval checked at desktop and mobile widths.
+- make check exit 0 (223 tests + repeated smoke). Astra and Python 3.10 unverified.
 
 ## F4 complete (2026-12-30, NIRA-030)
 

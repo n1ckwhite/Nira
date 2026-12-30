@@ -125,3 +125,97 @@ def test_historical_leaf_estimates_and_blocking(path):
     assert first.total_sp == 8 and second.total_sp == 5
     assert first.items[1].blocked and not second.items[1].blocked
     assert first.status_counts == second.status_counts == (("backlog", 2),)
+
+
+def finish(issues, number, version, *, reopened=False):
+    stages = ("code_review", "qa", "done")
+    if not reopened:
+        stages = ("todo", "in_progress") + stages
+    for v, target in enumerate(stages, version):
+        issues.move(1, number, IssueMove(expected_version=v, target=target))
+
+
+def test_scrum_daily_fixture_and_frozen_velocity(path):
+    issues, sprints = IssueService(path), SprintService(path)
+    sid = sprints.plan(1, SprintPlan(goal="Поиск", start_date=DAY, end_date="2032-05-07"))
+    for number, points in enumerate((3, 5, 2), 1):
+        issues.create(1, TASK)
+        issues.refine(1, number, BacklogEdit(expected_version=1, sp=points, hours=None,
+                                            priority="High", rank=number, epic_id=None))
+    for n in (1, 2):
+        sprints.change_scope(1, sid, SprintMember(expected_version=n, number=n, issue_version=2), add=True)
+    sprints.start(1, sid, Versioned(expected_version=3))
+    finish(issues, 1, 3)
+    report = MetricsService(path).scrum
+    first = report(1, sid, DAY)
+    assert first.goal == "Поиск" and first.baseline_sp == 8 and first.velocity_sp is None
+    assert first.days[0].remaining_sp == 5 and first.days[0].ideal_sp == 8
+    set_day(path, NEXT)
+    sprints.change_scope(1, sid, SprintMember(expected_version=9, number=3, issue_version=2), add=True)
+    point = report(1, sid, NEXT).days[-1]
+    assert (point.scope_sp, point.done_sp, point.remaining_sp, point.ideal_sp) == (10, 3, 7, 6)
+    set_day(path, "2032-05-06")
+    finish(issues, 2, 3)
+    sprints.close(1, sid, Versioned(expected_version=15))
+    issues.move(1, 1, IssueMove(expected_version=9, target="in_progress"))
+    assert report(1, sid, DAY) == first
+    set_day(path, "2032-05-07")
+    closed = MetricsService(path).scrum(1, sid, "2032-05-07")
+    assert closed.velocity_sp == 8 and closed.closed == "2032-05-06"
+    assert [d.remaining_sp for d in closed.days] == [5, 7, 7, 2]
+    assert closed.days[-1].done_sp == 8
+    other = sprints.plan(1, SprintPlan(goal="Доработка", start_date="2032-05-07", end_date="2032-05-09"))
+    sprints.change_scope(1, other, SprintMember(expected_version=1, number=1, issue_version=10), add=True)
+    sprints.start(1, other, Versioned(expected_version=2))
+    finish(issues, 1, 11, reopened=True)
+    sprints.close(1, other, Versioned(expected_version=6))
+    rework = report(1, other, "2032-05-07")
+    assert rework.days[0].done_sp == 3 and rework.velocity_sp == 0
+    assert report(1, sid, "2032-05-07") == closed
+
+
+def test_scrum_empty_unknown_and_reopen(path):
+    issues, sprints = IssueService(path), SprintService(path)
+    sid = sprints.plan(1, SprintPlan(goal="Цель", start_date=DAY, end_date=NEXT))
+    report = MetricsService(path).scrum
+    assert report(1, sid, DAY).days == ()
+    with pytest.raises(NotFound):
+        report(2, sid, DAY)
+    with pytest.raises(ValueError):
+        report(1, sid, NEXT)
+    with pytest.raises(ValueError):
+        report(1, True, DAY)
+    sprints.start(1, sid, Versioned(expected_version=1))
+    assert report(1, sid, DAY).days[0].scope_sp is None
+    issues.create(1, TASK)
+    sprints.change_scope(1, sid, SprintMember(expected_version=2, number=1, issue_version=1), add=True)
+    assert report(1, sid, DAY).days[0].remaining_sp is None
+    estimate(issues, 2, 3, None)
+    finish(issues, 1, 3)
+    set_day(path, NEXT)
+    issues.move(1, 1, IssueMove(expected_version=8, target="in_progress"))
+    result = report(1, sid, NEXT)
+    assert result.baseline_sp is None
+    assert [(d.done_sp, d.remaining_sp) for d in result.days] == [(3, 0), (0, 3)]
+
+
+def test_scrum_late_start_zero_and_cancellation(path):
+    issues, sprints = IssueService(path), SprintService(path)
+    sid = sprints.plan(1, SprintPlan(goal="Проверка", start_date=DAY, end_date=NEXT))
+    report = MetricsService(path).scrum
+    with pytest.raises(NotFound):
+        report(1, sid, "2032-05-02")
+    issues.create(1, TASK)
+    estimate(issues, 1, 0, None)
+    sprints.change_scope(1, sid, SprintMember(expected_version=1, number=1, issue_version=2), add=True)
+    set_day(path, NEXT)
+    sprints.start(1, sid, Versioned(expected_version=2))
+    estimate(issues, 3, 5, None)
+    issues.move(1, 1, IssueMove(expected_version=4, target="cancelled"))
+    sprints.close(1, sid, Versioned(expected_version=5))
+    planned = report(1, sid, DAY)
+    assert planned.days == () and planned.baseline_sp is None and planned.closed is None
+    result = report(1, sid, NEXT)
+    assert result.baseline_sp == result.velocity_sp == 0
+    point, = result.days
+    assert point.scope_sp == 5 and point.done_sp == point.remaining_sp == point.ideal_sp == 0

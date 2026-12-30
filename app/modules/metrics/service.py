@@ -1,7 +1,8 @@
 import json
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date
+from contextlib import contextmanager
+from datetime import date, timedelta
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -50,54 +51,67 @@ class Snapshot:
     estimate_unit: str = "SP"
 
 
-def snapshot(db, pid, sid, day, cutoff):
+def replay(rows, days):
+    """Advance a single project history cursor through ascending calendar days."""
     records = {}
-    for iid, status, blocked, number, kind, changes in repo.changes(db, pid, day, cutoff):
-        if number is not None and kind is not None:
-            records[iid] = dict(number=number, type=kind, sp=None, planned_minutes=None,
-                                parent_id=None, sprint_id=None)
-        record = records[iid]
-        record.update(status=status, blocked=bool(blocked))
-        if changes:
-            for field, (_, value) in json.loads(changes).items():
-                if field in ("sp", "planned_minutes", "parent_id", "sprint_id"):
-                    record[field] = value
+    row = next(rows, None)
+    for day in days:
+        while row is not None and row[0] <= day:
+            _, iid, status, blocked, number, kind, changes = row
+            if number is not None and kind is not None:
+                records[iid] = dict(number=number, type=kind, sp=None, planned_minutes=None,
+                                    parent_id=None, sprint_id=None)
+            record = records[iid]
+            record.update(status=status, blocked=bool(blocked))
+            if changes:
+                for field, (_, value) in json.loads(changes).items():
+                    if field in ("sp", "planned_minutes", "parent_id", "sprint_id"):
+                        record[field] = value
+            row = next(rows, None)
+        yield day, records
 
-    # Closing releases members before the close event. The frozen membership
-    # and estimates take precedence even when another edit follows that day.
-    closed = repo.closed_scope(db, pid, sid) if cutoff is not None else None
+
+def scope(records, sid, closed):
     parents = {record["parent_id"] for record in records.values()}
-    items = []
     for iid, record in records.items():
-        membership = record.pop("sprint_id")
         if closed is not None:
             if iid not in closed:
                 continue
-            record["status"], record["sp"] = closed[iid]
-        elif sid is not None and membership != sid:
+        elif sid is not None and record["sprint_id"] != sid:
             continue
-        items.append(Item(iid, category=WORKFLOW_V1[record["status"]], **record))
+        values = record.copy()
+        del values["sprint_id"]
+        if closed is not None:
+            values["status"], values["sp"] = closed[iid]
+        leaf = iid not in parents and values["type"] != "Epic"
+        yield Item(iid, category=WORKFLOW_V1[values["status"]], **values), leaf
 
+
+def snapshot(db, pid, sid, day, cutoff):
+    _, records = next(replay(repo.changes(db, pid, day, cutoff), [day]))
+    closed = repo.closed_scope(db, pid, sid) if cutoff is not None else None
+    members = list(scope(records, sid, closed))
+    items = tuple(item for item, _ in members)
     counts = Counter(item.status for item in items)
     buckets = tuple((code, counts[code]) for code in WORKFLOW_V1 if counts[code])
-    points = [item.sp for item in items if item.issue_id not in parents and item.type != "Epic"]
+    points = [item.sp for item, leaf in members if leaf]
     total = sum(points) if points and None not in points else None
     source = "domain_events+issue_change_history"
     if closed is not None:
         source += "+sprint_snapshots"
-    return Snapshot(pid, sid, day, tuple(items), buckets, total, source)
+    return Snapshot(pid, sid, day, items, buckets, total, source)
 
 
 @dataclass(frozen=True)
 class MetricsService:
     path: Path
 
-    def report(self, project_id: int, as_of_day: str, filters=None) -> Snapshot:
+    @contextmanager
+    def _read(self, project_id, as_of_day):
         if type(project_id) is not int or not 0 < project_id < 2**63:
             raise ValueError("Invalid project")
         if not isinstance(as_of_day, str) or date.fromisoformat(as_of_day).isoformat() != as_of_day:
             raise ValueError("Expected YYYY-MM-DD")
-        sid = Filters.model_validate({} if filters is None else filters).sprint_id
         if not self.path.is_file():
             raise NotFound
         with connect(self.path) as db:
@@ -108,6 +122,11 @@ class MetricsService:
                 raise NotFound
             if project[0] is None or as_of_day > project[0]:
                 raise ValueError("Future virtual day")
+            yield db
+
+    def report(self, project_id: int, as_of_day: str, filters=None) -> Snapshot:
+        sid = Filters.model_validate({} if filters is None else filters).sprint_id
+        with self._read(project_id, as_of_day) as db:
             cutoff = None
             if sid is not None:
                 sprint = repo.sprint_cutoff(db, project_id, sid, as_of_day)
@@ -115,3 +134,70 @@ class MetricsService:
                     raise NotFound
                 cutoff = sprint[0]
             return snapshot(db, project_id, sid, as_of_day, cutoff)
+
+    def scrum(self, project_id: int, sprint_id: int, as_of_day: str) -> "ScrumReport":
+        sid = Filters(sprint_id=sprint_id).sprint_id
+        if sid is None:
+            raise ValueError("Expected sprint")
+        with self._read(project_id, as_of_day) as db:
+            period = repo.sprint_period(db, project_id, sid, as_of_day)
+            if not period:
+                raise NotFound
+            goal, end, started, baseline, closed, cutoff = period
+            points = []
+            velocity = None
+            if started:
+                last = closed or as_of_day
+                frozen = repo.closed_scope(db, project_id, sid) if closed else None
+                start = date.fromisoformat(started)
+                span = (date.fromisoformat(end) - start).days
+                length = (date.fromisoformat(last) - start).days + 1
+                days = ((start + timedelta(days=i)).isoformat() for i in range(length))
+                rows = repo.changes(db, project_id, last, cutoff)
+                for index, (day, records) in enumerate(replay(rows, days)):
+                    members = scope(records, sid, frozen if day == closed else None)
+                    leaves = [item for item, leaf in members if leaf]
+                    ideal = None
+                    if baseline is not None:
+                        ideal = baseline * max(span - index, 0) / span if span else 0
+                    points.append(scrum_day(day, leaves, ideal))
+                    if day == closed and any(item.sp is not None for item in leaves):
+                        velocity = sum(row[0] for row in repo.credits(db, project_id, sid))
+            return ScrumReport(project_id, sid, as_of_day, goal, started, end, closed,
+                               baseline if started else None, velocity, tuple(points))
+
+
+@dataclass(frozen=True)
+class ScrumDay:
+    day: str
+    scope_sp: int | None
+    done_sp: int | None
+    remaining_sp: int | None
+    ideal_sp: float | None
+
+
+def scrum_day(day, leaves, ideal):
+    if not leaves or any(item.sp is None for item in leaves):
+        return ScrumDay(day, None, None, None, ideal)
+    total = sum(item.sp for item in leaves)
+    done = sum(item.sp for item in leaves if item.status == "done")
+    remaining = sum(item.sp for item in leaves if item.category in ("pending", "active"))
+    return ScrumDay(day, total, done, remaining, ideal)
+
+
+@dataclass(frozen=True)
+class ScrumReport:
+    project_id: int
+    sprint_id: int
+    as_of_day: str
+    goal: str
+    started: str | None
+    planned_end: str
+    closed: str | None
+    baseline_sp: int | None
+    velocity_sp: int | None
+    days: tuple[ScrumDay, ...]
+    unit: str = "SP"
+    definition_version: int = 1
+    workflow_version: int = 1
+    source: str = "sprints+domain_events+issue_change_history+sprint_snapshots"

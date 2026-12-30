@@ -37,3 +37,27 @@ def change(db, pid, action, values):
 def record_estimate(db, pid, event, method, values):
     db.execute("""INSERT INTO wbs_estimates(event_id,project_id,node_id,method,result_minutes)
                   VALUES (?,?,?,?,?)""", (event, pid, values["node_id"], method, values["result_minutes"]))
+
+
+def network(db, pid):
+    issues = {r["id"]: dict(r) for r in db.execute("""
+        SELECT i.id,i.number,i.title,d.days FROM issues i LEFT JOIN issue_durations d
+        ON d.project_id=i.project_id AND d.issue_id=i.id WHERE i.project_id=? ORDER BY i.number""", (pid,))}
+    edges = {(r["predecessor"], r["successor"]): r["lag"] for r in db.execute("""
+        SELECT predecessor_id AS predecessor,successor_id AS successor,lag FROM issue_dependencies
+        WHERE project_id=? ORDER BY predecessor,successor""", (pid,))}
+    return issues, edges
+
+
+def save_schedule(db, pid, action, values):
+    statements = {
+        "duration": """INSERT INTO issue_durations(project_id,issue_id,days) VALUES (:pid,:issue_id,:days)
+                       ON CONFLICT(project_id,issue_id) DO UPDATE SET days=excluded.days""",
+        "remove": "DELETE FROM issue_durations WHERE project_id=:pid AND issue_id=:issue_id",
+        "link": """INSERT INTO issue_dependencies(project_id,predecessor_id,successor_id,lag)
+                   VALUES (:pid,:predecessor,:successor,:lag)""",
+        "unlink": """DELETE FROM issue_dependencies WHERE project_id=:pid
+                     AND predecessor_id=:predecessor AND successor_id=:successor""",
+    }
+    db.execute(statements[action], dict(values, pid=pid))
+    db.execute("UPDATE projects SET version=version+1 WHERE id=?", (pid,))

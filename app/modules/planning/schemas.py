@@ -44,3 +44,27 @@ class Pert(Target):
     optimistic: int = Field(ge=0, le=2**63 - 1)
     likely: int = Field(ge=0, le=2**63 - 1)
     pessimistic: int = Field(ge=0, le=2**63 - 1)
+
+
+class ScheduleCommand(Versioned):
+    @field_validator("*", mode="before")
+    @classmethod
+    def integer(cls, value):
+        return cls.positive_integer(value)
+
+
+class ScheduledIssue(ScheduleCommand):
+    issue_id: int = Field(gt=0, le=2**63 - 1)
+
+
+class Duration(ScheduledIssue):
+    days: int = Field(ge=0, le=2**63 - 1)
+
+
+class Dependency(ScheduleCommand):
+    predecessor: int = Field(gt=0, le=2**63 - 1)
+    successor: int = Field(gt=0, le=2**63 - 1)
+
+
+class FinishStart(Dependency):
+    lag: int = Field(ge=0, le=2**63 - 1)

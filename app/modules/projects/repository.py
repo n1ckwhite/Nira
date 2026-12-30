@@ -207,9 +207,13 @@ def forbidden_links(db: Connection, project_id: int, issue_id: int) -> set[int]:
 
 def replace_dependencies(db: Connection, issue: dict, ids: set[int]) -> None:
     key = (issue["project_id"], issue["id"])
-    db.execute("DELETE FROM issue_dependencies WHERE project_id=? AND successor_id=?", key)
+    existing = {row[0] for row in db.execute(
+        "SELECT predecessor_id FROM issue_dependencies WHERE project_id=? AND successor_id=?", key)}
+    db.executemany("DELETE FROM issue_dependencies WHERE project_id=? AND successor_id=? AND predecessor_id=?",
+                   [(*key, i) for i in existing - ids])
     db.executemany("INSERT INTO issue_dependencies(project_id, successor_id, predecessor_id) VALUES (?,?,?)",
-                   [(*key, predecessor) for predecessor in ids])
+                   [(*key, predecessor) for predecessor in ids - existing])
+    db.execute("UPDATE projects SET version=version+1 WHERE id=?", (issue["project_id"],))
 
 
 def comments(db: Connection, issue: dict, as_of_day: str) -> list[dict]:

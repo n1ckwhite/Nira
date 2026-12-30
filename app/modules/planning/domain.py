@@ -1,3 +1,4 @@
+from heapq import heapify, heappop, heappush
 from collections import defaultdict
 
 
@@ -48,3 +49,73 @@ def tree(nodes):
             node["missing"] = int(node["result_minutes"] is None)
     return {"ordered": ordered, "total": sum(n["total"] for n in children[None]),
             "missing": sum(n["missing"] for n in children[None])}
+
+
+class InvalidDependency(ValueError):
+    pass
+
+
+def _paths(roots, tight):
+    """Iterate paths without recursion or materializing exponential branch combinations."""
+    stack = [iter(roots)]
+    path = []
+    while stack:
+        for node in stack[-1]:
+            path.append(node)
+            if tight[node]:
+                stack.append(iter(tight[node]))
+                break
+            yield path.copy()
+            path.pop()
+        else:
+            stack.pop()
+            if path:
+                path.pop()
+
+
+def compute_cpm(durations, edges):
+    """Working-day offsets from zero. Edges map (predecessor, successor) to FS lag."""
+    incoming = {n: 0 for n in durations}
+    outgoing = {n: {} for n in durations}
+    for days in durations.values():
+        if type(days) is not int or days < 0:
+            raise InvalidDependency("Укажите целую неотрицательную длительность.")
+    for (a, b), lag in edges.items():
+        if a not in durations or b not in durations:
+            raise InvalidDependency("Обе задачи должны входить в план проекта.")
+        if type(lag) is not int or lag < 0:
+            raise InvalidDependency("Задержка должна быть целой и неотрицательной.")
+        outgoing[a][b] = lag
+        incoming[b] += 1
+
+    roots = sorted(n for n in durations if not incoming[n])
+    ready = roots.copy()
+    heapify(ready)
+    starts = dict.fromkeys(durations, 0)
+    times = {}
+    while ready:
+        n = heappop(ready)
+        finish = starts[n] + durations[n]
+        times[n] = dict(es=starts[n], ef=finish)
+        for child, lag in outgoing[n].items():
+            starts[child] = max(starts[child], finish + lag)
+            incoming[child] -= 1
+            if not incoming[child]:
+                heappush(ready, child)
+    if len(times) != len(durations):
+        raise InvalidDependency("Зависимость создаёт цикл. Проверьте порядок задач.")
+
+    horizon = max((t["ef"] for t in times.values()), default=0)
+    for n in reversed(times):
+        lf = min((times[b]["ls"] - lag for b, lag in outgoing[n].items()), default=horizon)
+        ls = lf - durations[n]
+        times[n].update(lf=lf, ls=ls, float=ls - times[n]["es"])
+
+    critical = {(a, b) for (a, b), lag in edges.items()
+                if times[a]["float"] == times[b]["float"] == 0
+                and times[a]["ef"] + lag == times[b]["es"]}
+    tight = defaultdict(list)
+    for a, b in sorted(critical):
+        tight[a].append(b)
+    paths = _paths((n for n in roots if times[n]["float"] == 0), tight)
+    return dict(times=times, horizon=horizon, critical=critical, paths=paths)

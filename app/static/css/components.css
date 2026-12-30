@@ -172,3 +172,7 @@ button:disabled { cursor: wait; opacity: .7; }
 .wbs-tree ol { padding-inline-start: var(--s3); border-inline-start: 1px solid var(--border); }
 .wbs-tree ol ol ol ol ol { padding-inline-start: 0; border: 0; }
 .wbs-tree a[aria-current] { font-weight: 600; }
+
+.cpm-table th[scope="row"] { min-width: 9rem; white-space: normal; }
+.cpm-table td { white-space: nowrap; }
+.cpm-table button { min-width: max-content; }

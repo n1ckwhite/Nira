@@ -1,0 +1,87 @@
+{% extends "layouts/base.html" %}
+{% set base = '/projects/' ~ project.id ~ '/cpm' %}
+{% block title %}Зависимости и CPM{% endblock %}
+{% macro key(i) %}{{ project.key }}-{{ issues[i].number }}{% endmacro %}
+{% macro command(action, label) %}
+<form method="post" class="sprint-action" action="{{ base }}/{{ action }}" hx-post="{{ base }}/{{ action }}" hx-disabled-elt="find button">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="expected_version" value="{{ project.version }}">
+  {{ caller() }}
+  <button{% if action in ('unlink', 'remove') %} class="secondary"{% endif %}>{{ label }}</button>
+</form>
+{% endmacro %}
+{% macro choice(name, label, options) %}
+<label>{{ label }}
+  <select name="{{ name }}" required>
+    <option value="">Выберите задачу</option>
+    {% for i in options %}
+    <option value="{{ i }}"{% if values.get(name)|int == i %} selected{% endif %}>{{ key(i) }} · {{ issues[i].title }}{% if i in scheduled %} ({{ issues[i].days }} дн.){% endif %}</option>
+    {% endfor %}
+  </select>
+</label>
+{% endmacro %}
+{% block content %}
+<h1>Зависимости и CPM · {{ project.key }}</h1>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<section class="sprint" tabindex="0" aria-label="Расчёт CPM">
+  {% if missing %}
+  <p>Для расчёта задайте длительность связанных задач · {% for i in missing %}{{ key(i) }} {% endfor %}</p>
+  {% elif times %}
+  <h2>Срок плана · {{ horizon }} раб. дн.</h2>
+  <p>В плане {{ times|length }} из {{ issues|length }} задач. Отсчёт от дня 0 без учёта доступности команды.</p>
+  <h3>Критические пути</h3>
+  {% for path in paths[:20] %}<p>{% for i in path %}{{ key(i) }}{% if not loop.last %} → {% endif %}{% endfor %}</p>{% endfor %}
+  {% if paths|length > 20 %}<p>Показаны первые 20 путей. Все критические связи отмечены ниже.</p>{% endif %}
+  <p>ES и EF — ранние начало и конец, LS и LF — поздние. Резерв равен LS − ES. Нулевой резерв означает критическую задачу.</p>
+  <table class="cpm-table">
+    <thead><tr><th>Задача</th><th>Дни</th><th>ES</th><th>EF</th><th>LS</th><th>LF</th><th>Резерв</th><th>План</th></tr></thead>
+    <tbody>
+    {% for i, t in times.items() %}
+    <tr>
+      <th scope="row"><a href="/projects/{{ project.id }}/issues/{{ issues[i].number }}">{{ key(i) }}</a> · {{ issues[i].title }}</th>
+      <td>{{ issues[i].days or 'Веха' }}</td><td>{{ t.es }}</td><td>{{ t.ef }}</td><td>{{ t.ls }}</td><td>{{ t.lf }}</td>
+      <td>{{ t.float }}{% if not t.float %} <span class="badge">Критическая</span>{% endif %}</td>
+      <td>{% call command('remove', 'Исключить ' ~ key(i)) %}<input type="hidden" name="issue_id" value="{{ i }}">{% endcall %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% elif issues %}<p>План пуст. Задайте длительность первой задачи.</p>
+  {% else %}<p>В проекте нет задач. Создайте задачу в обзоре проекта.</p>{% endif %}
+</section>
+{% if issues %}
+<div class="columns">
+  <section class="sprint">
+    <h2>Длительность задачи</h2>
+    <p>Сохранение добавит задачу в план или обновит её длительность. Ноль обозначает веху.</p>
+    {% call command('duration', 'Сохранить длительность') %}
+      {{ choice('issue_id', 'Задача проекта', issues) }}
+      <label>Рабочие дни<input type="number" name="days" min="0" required value="{{ values.get('days', '') }}"></label>
+    {% endcall %}
+  </section>
+  <section class="sprint">
+    <h2>Зависимость FS</h2>
+    <p>Следующая задача начинается после окончания предыдущей с указанной задержкой.</p>
+    {% if scheduled|length >= 2 %}
+    {% call command('link', 'Добавить зависимость') %}
+      {{ choice('predecessor', 'Предыдущая задача', scheduled) }}
+      {{ choice('successor', 'Следующая задача', scheduled) }}
+      <label>Задержка, рабочие дни<input type="number" name="lag" min="0" required value="{{ values.get('lag', 0) }}"></label>
+    {% endcall %}
+    {% else %}<p>Добавьте в план хотя бы две задачи.</p>{% endif %}
+  </section>
+</div>
+{% endif %}
+{% if edges %}
+<section class="sprint">
+  <h2>Связи в плане</h2>
+  {% for (a, b), lag in edges.items() %}
+  <p>{{ key(a) }} → {{ key(b) }} · FS +{{ lag }} дн.{% if (a, b) in critical %} <span class="badge">Критическая связь</span>{% endif %}</p>
+  {% call command('unlink', 'Удалить связь ' ~ key(a) ~ ' → ' ~ key(b)) %}
+    <input type="hidden" name="predecessor" value="{{ a }}">
+    <input type="hidden" name="successor" value="{{ b }}">
+  {% endcall %}
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

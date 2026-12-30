@@ -1246,3 +1246,97 @@ async def test_wbs_conflict_keeps_selected_package_and_latest_estimate(web, head
         assert 'name="node_id" value="2"' in conflict.text
         assert 'name="expected_version" value="4"' in conflict.text
         assert 'name="minutes" value="45"' in conflict.text
+
+
+async def test_cpm_schedule_scope_rollback_restart(web):
+    browser, token, settings = web
+    url = "/projects/1/cpm"
+    for pid, key in enumerate(("PM", "OTHER"), 1):
+        await browser.post("/projects", data={**token, **PROJECT, "key": key, "methodology": "Kanban"})
+        for title in ("A", "B") if pid == 1 else ("X",):
+            await browser.post(f"/projects/{pid}/issues", data={**token, **ISSUE, "title": title})
+    assert "План пуст" in (await browser.get(url)).text
+
+    async def post(action, version, status=200, **fields):
+        response = await browser.post(url + "/" + action, headers={"HX-Request": "true"},
+                                      data={**token, "expected_version": version, **fields})
+        assert response.status_code == status
+        assert "<body" not in response.text
+        return response.text
+
+    await post("duration", 1, 422, issue_id=3, days=1)
+    await post("duration", 1, 422, issue_id=1, days="1.5")
+    await post("duration", 1, issue_id=1, days=2)
+    edge = dict(predecessor=1, successor=2, lag=1)
+    await post("link", 2, 422, **edge)
+    await post("duration", 2, issue_id=2, days=0)
+    await post("link", 3, 422, **(edge | {"lag": -1}))
+    await post("link", 3, 422, **(edge | {"successor": 3}))
+    with connect(settings.database_path) as db:
+        db.execute("""CREATE TRIGGER fail BEFORE INSERT ON domain_events
+                      BEGIN SELECT RAISE(ABORT, 'audit failed'); END""")
+        with pytest.raises(sqlite3.IntegrityError, match="audit failed"):
+            await post("link", 3, **edge)
+        db.execute("DROP TRIGGER fail")
+        assert db.execute("SELECT COUNT(*) FROM issue_dependencies").fetchone()[0] == 0
+    page = await post("link", 3, **edge)
+    assert "PM-1 → PM-2" in page and "Критическая связь" in page
+    assert "Срок плана · 3" in page
+    await post("link", 4, 422, **edge)
+    assert "цикл" in await post("link", 4, 422, predecessor=2, successor=1, lag=0)
+    await post("remove", 4, 422, issue_id=1)
+    await post("duration", 3, 409, issue_id=1, days=5)
+    assert (await browser.post(url + "/duration", data={
+        **token, "expected_version": 4, "issue_id": 1, "days": 4})).status_code == 303
+    async with client(settings) as restarted:
+        assert "Срок плана · 5" in (await restarted.get(url)).text
+    await post("unlink", 5, predecessor=1, successor=2)
+    assert "Срок плана · 0" in await post("remove", 6, issue_id=1)
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT COUNT(*) FROM domain_events WHERE event_type LIKE 'cpm.%'").fetchone()[0] == 6
+
+
+async def test_cpm_upgrade_and_shared_issue_dependencies(tmp_path):
+    from app.db.migrate import MIGRATIONS
+
+    previous = tmp_path / "previous"
+    previous.mkdir()
+    for script in sorted(MIGRATIONS.glob("*.sql"))[:14]:
+        (previous / script.name).write_bytes(script.read_bytes())
+    settings = Settings(tmp_path)
+    path = settings.database_path
+    migrate(path, previous)
+    async with client(settings) as browser:
+        page = await browser.get("/projects")
+        token = {"csrf": re.search('name="csrf" value="([^"]+)"', page.text)[1]}
+        await browser.post("/projects", data={**token, **PROJECT})
+        for title in ("A", "B", "C"):
+            await browser.post("/projects/1/issues", data=token | ISSUE | {"title": title})
+        with connect(path) as db:
+            db.execute("INSERT INTO issue_dependencies VALUES (1, 2, 1)")
+        existing = set(tmp_path.glob("*.bak"))
+        script = MIGRATIONS / "015_cpm.sql"
+        (previous / script.name).write_bytes(script.read_bytes())
+        migrate(path, previous)
+        backup, = set(tmp_path.glob("*.bak")) - existing
+        with connect(backup) as source, connect(tmp_path / "restore.db") as restored:
+            source.backup(restored)
+            assert restored.execute("SELECT * FROM issue_dependencies").fetchall() == [(1, 2, 1)]
+            assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        url = "/projects/1/cpm"
+        page = await browser.get(url)
+        assert "PM-1 → PM-2 · FS +0" in page.text and "Срок плана" not in page.text
+        for i in range(1, 4):
+            assert (await browser.post(url + "/duration", data={
+                **token, "expected_version": i, "issue_id": i, "days": 1})).status_code == 303
+        assert (await browser.post(url + "/link", data={
+            **token, "expected_version": 4, "predecessor": 3, "successor": 2, "lag": 2})).status_code == 303
+        edit = "/projects/1/issues/2/details"
+        data = {**token, "title": "B", "description": "", "priority": "Low", "acceptance_criteria": "",
+                "labels": "", "parent_id": "", "predecessors": "3", "start_date": "", "due_date": ""}
+        assert (await browser.post(edit, data=data | {"expected_version": 1})).status_code == 409
+        assert (await browser.post(edit, data=data | {"expected_version": 2})).status_code == 303
+        assert (await browser.post(url + "/remove", data={
+            **token, "expected_version": 5, "issue_id": 1})).status_code == 409
+        page = await browser.get(url)
+        assert "PM-3 → PM-2 · FS +2" in page.text and "PM-1 → PM-2" not in page.text

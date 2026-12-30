@@ -292,6 +292,13 @@ class IssueService:
                 repo.replace_dependencies(db, issue, ids)
             self._record_edit(db, project_id, issue, data.model_dump(exclude={"expected_version"}, exclude_unset=True))
 
+    @staticmethod
+    def record_dependency_edit(db, issue):
+        updated = repo.predecessors(db, issue)
+        if len(updated) > 1000:
+            raise InvalidMove
+        IssueService._record_edit(db, issue["project_id"], issue, {"predecessors": updated})
+
     def refine(self, project_id: int, number: int, data: BacklogEdit) -> None:
         with unit_of_work(self.path) as db:
             db.row_factory = Row

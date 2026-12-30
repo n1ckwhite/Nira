@@ -9,7 +9,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
 from app.core.forms import FormData, is_partial
-from app.modules.planning.domain import InvalidPackage
+from app.modules.planning.domain import InvalidDependency, InvalidPackage
 from app.modules.planning.service import PlanningService
 
 from .schemas import (
@@ -518,3 +518,35 @@ def wbs_command(request: Request, project_id: str, action: str, data: FormData):
         response.headers["HX-Replace-Url"] = url
         return response
     return RedirectResponse(url, status_code=303)
+
+
+def cpm_page(request, pid, status=200, error=None, values=None):
+    context = PlanningService(request.app.state.settings.database_path).schedule(pid)
+    context.update(partial=is_partial(request), page="cpm", csrf=request.app.state.csrf,
+                   error=error, values=values or {}, errors={})
+    return templates.TemplateResponse(request=request, name="pages/cpm.html", context=context,
+                                      status_code=status, headers={"Cache-Control": "no-store", "Vary": "HX-Request"})
+
+
+@router.get("/projects/{project_id}/cpm", response_class=HTMLResponse)
+def cpm(request: Request, project_id: str):
+    return cpm_page(request, identifier(project_id))
+
+
+@router.post("/projects/{project_id}/cpm/{action}")
+def cpm_command(request: Request, project_id: str, action: str, data: FormData):
+    pid = identifier(project_id)
+    service = PlanningService(request.app.state.settings.database_path)
+    try:
+        if action == "link":
+            service.link_dependency(pid, data)
+        else:
+            service.change_schedule(pid, action, data)
+    except StaleVersion:
+        return cpm_page(request, pid, 409, "План изменился. Проверьте текущую версию.")
+    except (ValidationError, InvalidDependency) as exc:
+        error = str(exc) if isinstance(exc, InvalidDependency) else "Выберите задачи и укажите целые неотрицательные дни."
+        return cpm_page(request, pid, 422, error, data)
+    if is_partial(request):
+        return cpm_page(request, pid)
+    return RedirectResponse(f"/projects/{pid}/cpm", status_code=303)

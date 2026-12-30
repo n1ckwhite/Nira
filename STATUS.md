@@ -1,5 +1,10 @@
 # Development status — architecture kit v1.4
 
+## F3 in progress (2026-12-30, NIRA-022)
+
+- Migration 015 extends existing issue dependencies with FS lag and adds explicit working-day durations. CPM reports early/late offsets, float, critical edges and paths.
+- make check exited 0 (72 tests + repeated smoke). Temporary 014 upgrade and restore passed. Headless Chrome verified CPM inputs, cycle rejection, reload and responsive light/dark layouts. Astra and Python 3.10 remain unverified.
+
 ## F3 in progress (2026-12-29, NIRA-021)
 
 - Migration 014 adds a separate WBS, project-scoped issue links and historical expert, analogous and PERT estimates. Only leaf effort contributes to totals.

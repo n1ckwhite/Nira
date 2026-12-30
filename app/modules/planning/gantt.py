@@ -1,17 +1,37 @@
-from datetime import date, timedelta
+from bisect import bisect_right
+from datetime import date
 from itertools import islice
 
 from .domain import InvalidDependency, compute_cpm
 
 
-def calendar_plan(origin, durations, edges):
+def calendar_plan(origin, durations, edges, overrides=None):
     """CPM uses exclusive finish offsets. Display the last occupied workday."""
     cpm = compute_cpm(durations, edges)
-    anchor = date.fromisoformat(origin)
+    # Ordinal 1 is Monday. Count working days through each exception, then
+    # jump whole weeks from the last exception preceding the requested day.
+    def weekdays(n):
+        weeks, remainder = divmod(n, 7)
+        return weeks * 5 + min(remainder, 5)
+
+    before = date.fromisoformat(origin).toordinal() - 1
+    counts, ends = [0], [before]
+    for key, minutes in sorted((overrides or {}).items()):
+        n = date.fromisoformat(key).toordinal()
+        if n <= before:
+            continue
+        counts.append(counts[-1] + weekdays(n - 1) - weekdays(ends[-1]) + int(minutes > 0))
+        ends.append(n)
 
     def workday(offset):
-        weeks, weekday = divmod(min(anchor.weekday(), 5) + offset, 5)
-        return (anchor + timedelta(days=7 * weeks + weekday - anchor.weekday())).isoformat()
+        i = bisect_right(counts, offset) - 1
+        weeks, weekday = divmod(weekdays(ends[i]) + offset - counts[i], 5)
+        n = weeks * 7 + weekday + 1
+        if i + 1 < len(ends):
+            n = min(n, ends[i + 1])  # A working weekend can precede Monday.
+        if n > date.max.toordinal():
+            raise OverflowError
+        return date.fromordinal(n).isoformat()
 
     items = {}
     try:

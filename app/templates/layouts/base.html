@@ -29,6 +29,7 @@
         <h2>Проект · {{ project.key }}</h2>
         <a href="/projects/{{ project.id }}"{% if page == 'project' %} aria-current="page"{% endif %}>Обзор проекта</a>
         <a href="/projects/{{ project.id }}/team"{% if page == 'team' %} aria-current="page"{% endif %}>Команда</a>
+        <a href="/projects/{{ project.id }}/calendar"{% if page == 'calendar' %} aria-current="page"{% endif %}>Календарь</a>
         <a href="/projects/{{ project.id }}/backlog{% if shared_query %}?{{ shared_query }}{% endif %}"{% if page == 'backlog' %} aria-current="page"{% endif %}>Бэклог</a>
         <a href="/projects/{{ project.id }}/board{% if shared_query %}?{{ shared_query }}{% endif %}"{% if page == 'board' %} aria-current="page"{% endif %}>Доска</a>
         <a href="/projects/{{ project.id }}/wbs"{% if page == 'wbs' %} aria-current="page"{% endif %}>WBS и оценки</a>
@@ -54,7 +55,7 @@
         <nav aria-label="Путь" class="crumbs">
           {% if project %}
           <a href="/projects">Проекты</a> /
-          {% if page in ('issue', 'backlog', 'board', 'sprints', 'phases', 'requirements', 'wbs', 'cpm', 'gantt', 'team') %}
+          {% if page in ('issue', 'backlog', 'board', 'sprints', 'phases', 'requirements', 'wbs', 'cpm', 'gantt', 'team', 'calendar') %}
           <a href="/projects/{{ project.id }}">{{ project.name }}</a> /
           {% endif %}
           {% endif %}

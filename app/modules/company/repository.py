@@ -55,4 +55,47 @@ def record_change(db, workspace, pid, action, values, event):
     elif action in ("deactivate", "activate"):
         db.execute("UPDATE employees SET active=? WHERE workspace_id=? AND id=?",
                    (action == "activate", workspace, eid))
+    bump_version(db, workspace)
+
+
+def workdays(db, workspace, first, last="9999-12-31"):
+    return dict(db.execute("""SELECT day,minutes FROM calendar_days
+                            WHERE workspace_id=? AND day BETWEEN ? AND ? ORDER BY day""",
+                           (workspace, first, last)))
+
+
+def entries(db, workspace, first, last):
+    rows = db.execute("""SELECT c.*, p.key AS project_key FROM capacity_entries c
+                         LEFT JOIN projects p ON c.project_id=p.id
+                         WHERE c.workspace_id=? AND c.day BETWEEN ? AND ?
+                         ORDER BY c.day,c.employee_id,c.start_minute,c.kind,p.key""", (workspace, first, last))
+    result = {}
+    for row in rows:
+        result.setdefault((row["day"], row["employee_id"]), []).append(dict(row))
+    return result
+
+
+def has_reservations(db, workspace, pid, eid, today):
+    return db.execute("""SELECT 1 FROM capacity_entries WHERE workspace_id=? AND employee_id=?
+                         AND project_id=? AND day>=? LIMIT 1""", (workspace, eid, pid, today)).fetchone()
+
+
+def set_workday(db, workspace, day, minutes):
+    db.execute("""INSERT INTO calendar_days(workspace_id,day,minutes) VALUES (?,?,?)
+                  ON CONFLICT(workspace_id,day) DO UPDATE SET minutes=excluded.minutes""",
+               (workspace, day, minutes))
+    # A previously rendered Gantt plan may now differ from the plan to be captured.
+    db.execute("UPDATE projects SET version=version+1 WHERE workspace_id=?", (workspace,))
+
+
+def set_entry(db, workspace, eid, day, kind, pid, start, minutes):
+    slot = (workspace, eid, day, kind, pid, start)
+    db.execute("""DELETE FROM capacity_entries WHERE workspace_id=? AND employee_id=? AND day=?
+                  AND kind=? AND project_id IS ? AND start_minute=?""", slot)
+    if minutes:
+        db.execute("""INSERT INTO capacity_entries(workspace_id,employee_id,day,kind,project_id,start_minute,minutes)
+                      VALUES (?,?,?,?,?,?,?)""", (*slot, minutes))
+
+
+def bump_version(db, workspace):
     db.execute("UPDATE companies SET version=version+1 WHERE workspace_id=?", (workspace,))

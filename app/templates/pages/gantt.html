@@ -7,7 +7,7 @@
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 <section class="sprint">
   <h2>Базовый план CPM</h2>
-  <p>Отсчёт от создания проекта ({{ origin }}), рабочие дни Пн–Пт без поправки на праздники. Последний день включён.</p>
+  <p>Отсчёт от создания проекта ({{ origin }}), рабочие дни по <a href="{{ base }}/calendar">календарю компании</a>. Последний день включён.</p>
   {% if warning and not error %}<p role="alert">{{ warning }}</p>{% endif %}
   {% if versions %}
   <nav class="gantt-versions" aria-label="Версии базового плана CPM">

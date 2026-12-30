@@ -1484,6 +1484,7 @@ async def test_gantt_upgrade_and_restore(tmp_path):
             assert restored.execute("SELECT days FROM issue_durations").fetchone() == (3,)
             assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
             assert not restored.execute("PRAGMA foreign_key_check").fetchall()
+        migrate(settings.database_path)  # Current Gantt reads calendar exceptions from 018.
         assert "Критический путь · PM-1" in (await browser.get("/projects/1/gantt")).text
 
 
@@ -1658,6 +1659,7 @@ async def test_company_upgrade_restore_and_workspace_boundary(tmp_path):
             assert restored.execute("SELECT key FROM projects").fetchall() == [("PM",)]
             assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
             assert not restored.execute("PRAGMA foreign_key_check").fetchall()
+        migrate(settings.database_path)  # Team also reads daily capacity.
         team = "/projects/1/team"
         await browser.post(team + "/company", data={**token, "expected_version": 1, "name": "X"})
         with connect(settings.database_path) as db:
@@ -1724,3 +1726,164 @@ async def test_team_create_visible_under_role_filter(web, headers):
         page = result if headers else await browser.get(url)
         assert 'role="status"' in page.text and "Добавлен в команду" in page.text
         assert "Новый " + role in page.text.split("<tbody>")[1]
+
+
+async def calendar_setup(browser, token, settings):
+    with connect(settings.database_path) as db:
+        db.execute("""INSERT INTO workspaces(id,name,virtual_date) VALUES (1,'NIRA','2032-05-03')
+                      ON CONFLICT(id) DO UPDATE SET virtual_date='2032-05-03'""")
+    for key in ("PM", "APP"):
+        await browser.post("/projects", data=token | PROJECT | dict(key=key))
+    await browser.post("/projects/1/team/company", data=token | dict(name="Студия", expected_version=1))
+    await browser.post("/projects/1/team/create", data=token | PROFILE | dict(expected_version=2))
+    await browser.post("/projects/2/team/join", data=token | dict(employee_id=1, expected_version=3))
+
+
+async def test_calendar_shared_minutes(web):
+    browser, token, settings = web
+    await calendar_setup(browser, token, settings)
+    day = "2032-05-03"
+    query = "?day=" + day + "&employee=1"
+    base = "/projects/1/calendar"
+    assert (await browser.get(base + query)).status_code == 200
+    assert (await browser.post(base + "/workday" + query, data={"minutes": 10})).status_code == 403
+
+    async def change(kind, minutes, version, status=200, pid=1, **extra):
+        data = token | dict(minutes=minutes, expected_version=version) | extra
+        result = await browser.post(f"/projects/{pid}/calendar/{kind}" + query, data=data, headers=HX)
+        assert result.status_code == status and "<html" not in result.text
+        return result.text
+
+    await change("workday", 420, 4)
+    await change("vacation", 90, 5, until="2032-05-04")
+    await change("meeting", 60, 6, start="09:30")
+    await change("meeting", 60, 6, 409, start="09:30")
+    await change("meeting", 30, 7, 422, pid=2, start="10:00")
+    await change("other", 30, 7)
+    await change("overtime", 45, 8)
+    await change("allocation", 200, 9)
+    assert "Перегрузка" in await change("allocation", 86, 10, 422, pid=2)
+    await change("allocation", 85, 10, pid=2)
+    await change("workday", 0, 11, 422)
+    await change("sick", 1, 11, 422)
+    for bad in ("1.5", "-1", "1441"):
+        await change("allocation", bad, 11, 422)
+    from app.modules.company.service import CompanyService
+    service = CompanyService(settings.database_path)
+    assert service.availability(1, day)["free"] == 0
+    assert service.availability(1, day)["available"] == 285
+    assert service.availability(1, "2032-05-04")["available"] == 390
+    assert service.availability(1, "2032-05-08")["available"] == 0
+    async with client(settings) as restarted:
+        page = await restarted.get("/projects/2/calendar" + query)
+        assert "285" in page.text and "09:30" in page.text and "Отпуск" in page.text
+    leave = token | dict(employee_id=1, expected_version=11)
+    assert (await browser.post("/projects/2/team/leave", data=leave)).status_code == 422
+    await change("allocation", 0, 11, pid=2)
+    assert (await browser.post("/projects/2/team/leave", data=leave | dict(expected_version=12))).status_code == 303
+    await change("allocation", 1, 13, 422, pid=2)
+    await change("meeting", 0, 13, start="09:30")
+    assert service.availability(1, day)["free"] == 145
+
+
+async def test_calendar_upgrade_gantt_and_atomic_range(tmp_path):
+    from app.db.migrate import MIGRATIONS
+    from app.modules.planning.service import PlanningService
+
+    scripts = tmp_path / "previous"
+    scripts.mkdir()
+    for script in sorted(MIGRATIONS.glob("*.sql"))[:17]:
+        (scripts / script.name).write_bytes(script.read_bytes())
+    settings = Settings(tmp_path)
+    migrate(settings.database_path, scripts)
+    async with client(settings) as browser:
+        page = await browser.get("/projects")
+        token = {"csrf": re.search('name="csrf" value="([^"]+)"', page.text)[1]}
+        await calendar_setup(browser, token, settings)
+        before = set(tmp_path.glob("*.bak"))
+        script = MIGRATIONS / "018_capacity.sql"
+        (scripts / script.name).write_bytes(script.read_bytes())
+        migrate(settings.database_path, scripts)
+        backup, = set(tmp_path.glob("*.bak")) - before
+        with connect(backup) as source, connect(tmp_path / "restore.db") as restored:
+            source.backup(restored)
+            assert restored.execute("SELECT COUNT(*) FROM project_members").fetchone() == (2,)
+            assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+            assert not restored.execute("PRAGMA foreign_key_check").fetchall()
+        await browser.post("/projects/1/issues", data=token | ISSUE)
+        await browser.post("/projects/1/cpm/duration", data=token | dict(expected_version=1, issue_id=1, days=1))
+        service = PlanningService(settings.database_path)
+        service.capture_baseline(1, dict(expected_version=2))
+        base = "/projects/2/calendar"
+        workday = base + "/workday?day=2032-05-03&view=month"
+        result = await browser.post(workday, data=token | dict(expected_version=4, minutes=0))
+        assert result.status_code == 303 and "view=month" in result.headers["location"]
+        assert "Нерабочий день" in (await browser.get(result.headers["location"])).text
+        row = service.gantt(1)["rows"][0]
+        assert row["plan"]["start"] == "2032-05-04" and row["baseline"]["start"] == "2032-05-03"
+        stale = await browser.post("/projects/1/gantt/baseline", data=token | dict(expected_version=3))
+        assert stale.status_code == 409
+        url = base + "/vacation?day=2032-05-04&employee=1"
+        data = token | dict(expected_version=5, minutes=480, until="2032-05-06")
+        assert (await browser.post(url, data=data | dict(until="2032-05-01"))).status_code == 422
+        assert (await browser.post(url, data=data | dict(until="2032-02-31"))).status_code == 422
+        assert (await browser.post(url.replace("05-04", "05-02"), data=data)).status_code == 422
+        with connect(settings.database_path) as db:
+            db.execute("""CREATE TRIGGER fail_day BEFORE INSERT ON capacity_entries WHEN NEW.day='2032-05-05'
+                          BEGIN SELECT RAISE(ABORT, 'day failed'); END""")
+            with pytest.raises(sqlite3.IntegrityError, match="day failed"):
+                await browser.post(url, data=data)
+            assert not db.execute("SELECT * FROM capacity_entries").fetchall()
+            assert db.execute("SELECT version FROM companies").fetchone() == (5,)
+            assert not db.execute("SELECT * FROM domain_events WHERE event_type='calendar.vacation'").fetchall()
+            assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+
+async def test_calendar_filters_boundaries_and_repeat(web):
+    browser, token, settings = web
+    await calendar_setup(browser, token, settings)
+    base = "/projects/1/calendar"
+    query = "?day=2032-05-08&view=month&employee=1"
+    form = token | dict(expected_version=4, minutes=120)
+    assert (await browser.post(base + "/overtime" + query + "&event=bad", data=form)).status_code == 404
+    assert (await browser.post(base + "/overtime" + query, data=form)).status_code == 303
+    form.update(expected_version=5, minutes=121)
+    assert (await browser.post(base + "/allocation" + query, data=form)).status_code == 422
+    form["minutes"] = 120
+    assert (await browser.post(base + "/allocation" + query, data=form)).status_code == 303
+    weekday = query.replace("05-08", "05-03")
+    form.update(expected_version=6, start="23:30")
+    meeting = base + "/meeting" + weekday + "&event=meeting"
+    assert (await browser.post(meeting, data=form)).status_code == 422
+    form.update(start="09:00")
+    assert (await browser.post(meeting, data=form)).status_code == 303
+    form.update(expected_version=7)
+    result = await browser.post(meeting, data=form, headers=HX)
+    assert result.status_code == 200 and result.headers["HX-Replace-Url"].endswith("&employee=1")
+    assert "&event=meeting" in result.headers["HX-Replace-Url"]
+    assert result.text.count("09:00") == 1 and "2032-05-31" in result.text
+    assert "Согласованная переработка · 120 мин" not in result.text
+    assert "360 / 0" in (await browser.get("/projects/1/team")).text
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT virtual_date FROM workspaces WHERE id=1").fetchone() == ("2032-05-03",)
+        assert db.execute("SELECT SUM(minutes) FROM capacity_entries WHERE kind='meeting'").fetchone() == (120,)
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+
+async def test_calendar_company_change_checks_other_teams_and_rollback(web):
+    browser, token, settings = web
+    await calendar_setup(browser, token, settings)
+    base = "/projects/1/calendar"
+    day = "?day=2032-05-03"
+    await browser.post("/projects/2/team/create", data=token | PROFILE | dict(expected_version=4, name="Другой"))
+    reserved = token | dict(expected_version=5, minutes=480)
+    assert (await browser.post(base + "/allocation" + day + "&employee=2", data=reserved)).status_code == 422
+    assert (await browser.post("/projects/2/calendar/allocation" + day + "&employee=2", data=reserved)).status_code == 303
+    with connect(settings.database_path) as db:
+        versions = db.execute("SELECT id,version FROM projects ORDER BY id").fetchall()
+        result = await browser.post(base + "/workday" + day, data=token | dict(expected_version=6, minutes=0))
+        assert result.status_code == 422 and "Перегрузка на 480 мин" in result.text
+        assert db.execute("SELECT id,version FROM projects ORDER BY id").fetchall() == versions
+        assert not db.execute("SELECT * FROM calendar_days").fetchall()
+        assert db.execute("SELECT version FROM companies").fetchone() == (6,)
+        assert not db.execute("SELECT * FROM domain_events WHERE event_type='calendar.workday'").fetchall()

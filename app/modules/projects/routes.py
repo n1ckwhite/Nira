@@ -9,7 +9,8 @@ from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
 from app.core.forms import FormData, is_partial
-from app.modules.company.service import CompanyService, InvalidMembership
+from app.modules.company.capacity import CapacityError
+from app.modules.company.service import CompanyService, InvalidMembership, KINDS
 from app.modules.planning.domain import InvalidDependency, InvalidPackage
 from app.modules.planning.service import PlanningService
 
@@ -646,4 +647,58 @@ def team_command(request: Request, project_id: str, action: str, data: FormData,
         return response
     if created:
         url += f"&created={created}"
+    return RedirectResponse(url, status_code=303)
+
+
+def calendar_page(request, pid, day, view, employee, event, status=200, error=None, kind=None, values=None):
+    service = CompanyService(request.app.state.settings.database_path)
+    context = service.calendar(pid, day, view)
+    if event:
+        if event not in KINDS or event == "workday":
+            raise NotFound
+        for item in context["agenda"]:
+            item["events"] = [entry for entry in item["events"] if entry["kind"] == event]
+    people = context["people"]
+    person = next((p for p in people if p["id"] == employee), None)
+    if employee is not None and not person and status == 200:
+        raise NotFound
+    if employee is not None and not person:
+        values = None
+    context.update(partial=is_partial(request), page="calendar", event=event, csrf=request.app.state.csrf,
+                   current=person or next(iter(people), None), error=error, operation=kind,
+                   values=values or {}, errors={})
+    return templates.TemplateResponse(request=request, name="pages/calendar.html", context=context,
+                                      status_code=status, headers={"Cache-Control": "no-store", "Vary": "HX-Request"})
+
+
+@router.get("/projects/{project_id}/calendar", response_class=HTMLResponse)
+def calendar(request: Request, project_id: str, day: str | None = None, view: str = "week",
+             employee: str | None = None, event: str = ""):
+    return calendar_page(request, identifier(project_id), day, view, identifier(employee) if employee else None, event)
+
+
+@router.post("/projects/{project_id}/calendar/{kind}")
+def calendar_change(request: Request, project_id: str, kind: str, data: FormData, day: str,
+                    view: str = "week", employee: str | None = None, event: str = ""):
+    if view not in ("week", "month") or (event and (event not in KINDS or event == "workday")):
+        raise NotFound
+    pid = identifier(project_id)
+    eid = identifier(employee) if employee else None
+    service = CompanyService(request.app.state.settings.database_path)
+    try:
+        service.schedule(pid, day, eid, kind, data)
+    except StaleVersion:
+        return calendar_page(request, pid, day, view, eid, event, 409, "Компания изменилась. Проверьте расписание.")
+    except (CapacityError, ValidationError) as exc:
+        error = str(exc) if isinstance(exc, CapacityError) else "Проверьте минуты, время, дату и версию формы."
+        return calendar_page(request, pid, day, view, eid, event, 422, error, kind, data)
+    url = f"/projects/{pid}/calendar?day={day}&view={view}"
+    if event:
+        url += f"&event={event}"
+    if eid:
+        url += f"&employee={eid}"
+    if is_partial(request):
+        response = calendar_page(request, pid, day, view, eid, event)
+        response.headers["HX-Replace-Url"] = url
+        return response
     return RedirectResponse(url, status_code=303)

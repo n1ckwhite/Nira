@@ -5,6 +5,7 @@ from sqlite3 import Row
 
 from app.db.connection import connect
 from app.db.uow import unit_of_work
+from app.modules.company.service import company_workdays
 from app.modules.projects import repository as projects
 from app.modules.projects.schemas import Versioned
 from app.modules.projects.service import InvalidMove, IssueService, NotFound, StaleVersion
@@ -157,12 +158,12 @@ class PlanningService:
             projects.audit(db, pid, "cpm." + action, values)
 
     @staticmethod
-    def _calendar(origin, issues, edges):
+    def _calendar(origin, issues, edges, overrides):
         durations = {i: row["days"] for i, row in issues.items() if row["days"] is not None}
         if any(i not in durations for pair in edges for i in pair):
             return {}, [], "Проверьте длительности связанных задач в CPM."
         try:
-            plan, paths = calendar_plan(origin, durations, edges)
+            plan, paths = calendar_plan(origin, durations, edges, overrides)
         except InvalidDependency as exc:
             return {}, [], str(exc)
         return plan, paths, None
@@ -183,7 +184,8 @@ class PlanningService:
             origin = repo.project_start(db, pid)
             actual = repo.actual_dates(db, pid, day)
             phases = projects.phase_plan(db, pid)
-        plan, paths, warning = self._calendar(origin, issues, edges)
+            overrides = company_workdays(db, origin)
+        plan, paths, warning = self._calendar(origin, issues, edges, overrides)
         linked = {i for pair in edges for i in pair}
         started = [i for i in actual if i in linked or issues[i]["days"] is not None]
         rows = [dict(issue=issues[i], plan=plan.get(i), baseline=baseline.get(i), actual=actual.get(i))
@@ -211,7 +213,7 @@ class PlanningService:
             if selected is not None and selected not in repo.revisions(db, pid, projects.virtual_date(db)):
                 raise NotFound
             origin = repo.project_start(db, pid)
-            items, _, warning = self._calendar(origin, *repo.network(db, pid))
+            items, _, warning = self._calendar(origin, *repo.network(db, pid), company_workdays(db, origin))
             if not items:
                 raise InvalidDependency(warning or "Добавьте задачи в план CPM.")
             revision = repo.next_revision(db, pid)

@@ -57,14 +57,22 @@
 <section tabindex="0" aria-label="Сотрудники">
   {% if people %}
   <table class="backlog-table">
-    <thead><tr><th>Сотрудник</th><th>Роль</th><th>Проекты</th><th>Компетенции</th><th>₽/час</th><th>Статус</th><th>Команда {{ project.key }}</th></tr></thead>
+    <thead><tr><th>Сотрудник</th><th>Роль</th><th>Проекты</th><th>Компетенции</th><th>₽/час</th><th>Доступно / план<br>на сегодня, мин</th><th>Статус</th><th>Команда {{ project.key }}</th></tr></thead>
     <tbody>
     {% for p in people %}
     <tr>
       <td>{{ profile_link(p.id, p.name) }} · №{{ p.id }}</td>
       <td>{{ p.role }}<br>{{ p.seniority }}</td>
       <td>{% for id, key in p.projects.items() %}<a href="/projects/{{ id }}/team">{{ key }}</a> {% else %}—{% endfor %}</td>
-      <td>{{ p.skills or '—' }}</td><td>{{ p.rate }}</td><td>{{ 'Активен' if p.active else 'Неактивен' }}</td>
+      <td>{{ p.skills or '—' }}</td><td>{{ p.rate }}</td>
+      <td>
+        {% if p.active %}
+          {% if project.id in p.projects %}<a href="/projects/{{ project.id }}/calendar?employee={{ p.id }}">{% endif %}
+          {{ p.capacity.available }} / {{ p.capacity.allocation }}
+          {% if project.id in p.projects %}</a>{% endif %}
+        {% else %}—{% endif %}
+      </td>
+      <td>{{ 'Активен' if p.active else 'Неактивен' }}</td>
       <td>{% if project.id in p.projects %}{{ command('leave', 'Исключить из проекта', p) }}
           {% elif p.active %}{{ command('join', 'Включить в проект', p) }}{% else %}—{% endif %}</td>
     </tr>

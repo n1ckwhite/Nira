@@ -63,3 +63,20 @@ class Profile(Versioned):
 
 class Edit(Profile, Member):
     pass
+
+
+class Minutes(Versioned):
+    minutes: int = Field(ge=0, le=1440)
+
+    @field_validator("minutes", mode="before")
+    @classmethod
+    def whole(cls, value):
+        return cls.positive_integer(value)
+
+
+class Meeting(Minutes):
+    start: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
+
+
+class Absence(Minutes):
+    until: str = Field(default="", pattern=r"^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})?$")

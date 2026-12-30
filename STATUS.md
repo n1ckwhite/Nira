@@ -1,6 +1,11 @@
 # Development status — architecture kit v1.4
 
-## F4 in progress (2026-12-30, NIRA-024)
+## F4 in progress (2026-12-30, NIRA-025)
+
+- Migration 018 adds shared calendar exceptions, absences, meetings, other commitments, approved overtime and project allocations in minutes. Team shows current capacity. Gantt uses company workdays and keeps baseline dates.
+- Targeted pytest exit 0 (21). make check exit 0 (94 tests + repeated smoke). Temporary upgrade from 017, restore, rollback, restart and cross-project limits passed. Chrome checked calendar, team and Gantt in light desktop and dark 390px views. Astra and Python 3.10 unverified.
+
+### NIRA-024
 
 - Migration 017 adds a shared company directory, 18 roles, employee profiles, hourly rates and project membership history. Team is available from project navigation.
 - Targeted pytest exit 0 (4). make check exit 0 (85 tests + repeated smoke). Temporary upgrade from 016, restore, rollback, restart and cross-workspace checks passed. Headless Chrome verified HTMX creation and validation, desktop light and 390px dark profile. Astra and Python 3.10 unverified.

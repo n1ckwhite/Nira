@@ -1,0 +1,97 @@
+{% extends "layouts/base.html" %}
+{% block title %}Календарь{% endblock %}
+{% set base = '/projects/' ~ project.id ~ '/calendar' %}
+{% set filters = '&event=' ~ event if event else '' %}
+{% set who = '&employee=' ~ current.id if current else '' %}
+{% macro link(target, label, mode=view) %}
+<a href="{{ base }}?day={{ target }}&view={{ mode }}{{ who }}{{ filters }}">{{ label }}</a>
+{% endmacro %}
+{% macro editor(kind, initial='') %}
+{% set url = base ~ '/' ~ kind ~ '?day=' ~ day ~ '&view=' ~ view ~ who ~ filters %}
+{% set v = values if operation == kind else {} %}
+<details{% if operation == kind %} open{% endif %}>
+  <summary>{{ kinds[kind] }}</summary>
+  <form method="post" action="{{ url }}" hx-post="{{ url }}" hx-disabled-elt="find button" class="sprint-action">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="expected_version" value="{{ v.get('expected_version', company.version) }}">
+    {% if kind == 'meeting' %}<label>Начало<input type="time" name="start" required value="{{ v.start }}"></label>{% endif %}
+    {% if kind in ('vacation', 'sick') %}
+    <label>По дату включительно<input type="date" name="until" min="{{ day }}" value="{{ v.get('until', day) }}"></label>
+    {% endif %}
+    <label>Минут в день<input name="minutes" type="number" min="0" max="1440" required value="{{ v.get('minutes', initial) }}"></label>
+    <button>Сохранить</button>
+  </form>
+</details>
+{% endmacro %}
+{% block content %}
+<div class="backlog-heading">
+  <h1>Календарь · {{ project.key }}</h1>
+  <a href="/projects/{{ project.id }}/team">Команда</a>
+</div>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if not company.name %}
+<p>Создайте компанию на странице «Команда», чтобы настроить календарь.</p>
+{% else %}
+<nav class="backlog-heading" aria-label="Навигация по календарю">
+  {% if previous %}{{ link(previous, 'Назад') }}{% endif %}
+  {{ link(virtual_date, 'Сегодня') }}
+  {% if following %}{{ link(following, 'Вперёд') }}{% endif %}
+</nav>
+<form class="backlog-controls" method="get" action="{{ base }}">
+  <label>Дата<input type="date" name="day" required value="{{ day }}"></label>
+  <label>Период<select name="view"><option value="week">Неделя</option>
+    <option value="month"{% if view == 'month' %} selected{% endif %}>Месяц</option></select></label>
+  <label>События<select name="event"><option value="">Все события</option>
+    {% for code,label in kinds.items() if code != 'workday' %}
+    <option value="{{ code }}"{% if event == code %} selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select></label>
+  {% if current %}<input type="hidden" name="employee" value="{{ current.id }}">{% endif %}
+  <button>Показать</button>
+</form>
+<div class="columns calendar-grid">
+<section tabindex="0" aria-label="Загрузка команды">
+  <h2>{{ day }} · {{ workday ~ ' мин' if workday else 'Нерабочий день' }}</h2>
+  {% if people %}
+  <p>Время в минутах. Доступно после вычета занятости и с учётом переработки.</p>
+  <table class="backlog-table">
+    <thead><tr><th>Сотрудник</th><th>Доступно</th><th>{{ project.key }}</th><th>Все проекты</th><th>Свободно</th></tr></thead>
+    <tbody>{% for p in people %}
+    <tr><td><a href="{{ base }}?day={{ day }}&view={{ view }}&employee={{ p.id }}{{ filters }}"{% if current.id == p.id %} aria-current="true"{% endif %}>{{ p.name }} · №{{ p.id }}</a></td>
+      <td>{{ p.capacity.available }}</td><td>{{ p.assigned }}</td><td>{{ p.capacity.allocation }}</td><td>{{ p.capacity.free }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% else %}<p>Добавьте сотрудников в команду проекта.</p>{% endif %}
+</section>
+<section class="calendar-editor sprint">
+  {% if day < virtual_date %}<p>Прошедший день доступен только для просмотра.</p>
+  {% else %}
+    <h2>{{ company.name }}</h2>
+    <p>Рабочий день для всех проектов. Для праздника укажите 0 минут.</p>
+    {{ editor('workday', workday) }}
+    {% if current %}
+    <h2>{{ current.name }} · №{{ current.id }}</h2>
+    <p>Выберите сотрудника в таблице. Укажите итоговые минуты или 0 для отмены.</p>
+    <h3>Проект {{ project.key }}</h3>
+    {{ editor('allocation', current.assigned) }}
+    <p>Для изменения встречи укажите то же время начала.</p>
+    {{ editor('meeting') }}
+    <h3>Во всех проектах сотрудника</h3>
+    {% for kind in ('vacation','sick','other','overtime') %}{{ editor(kind, current.capacity[kind]) }}{% endfor %}
+    {% endif %}
+  {% endif %}
+</section>
+<section>
+  <h2>Расписание · {{ agenda[0].day }} — {{ agenda[-1].day }}</h2>
+  {% if not agenda|selectattr('events')|list %}<p>Нет событий за период.</p>{% endif %}
+  {% for item in agenda %}
+    <p>{{ link(item.day, item.weekday ~ ' ' ~ item.day) }} · {{ item.minutes ~ ' мин' if item.minutes else 'Нерабочий день' }}</p>
+    {% if item.events %}<ul>{% for e in item.events %}
+      <li>{% if e.kind == 'meeting' %}{{ '%02d:%02d'|format(e.start_minute // 60, e.start_minute % 60) }} · {% endif %}
+      {{ e.name }} · {{ kinds[e.kind] }}{% if e.project_key %} · {{ e.project_key }}{% endif %} · {{ e.minutes }} мин</li>
+    {% endfor %}</ul>{% endif %}
+  {% endfor %}
+</section>
+</div>
+{% endif %}
+{% endblock %}

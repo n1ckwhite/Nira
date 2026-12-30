@@ -18,3 +18,11 @@ def test_workdays_inclusive_finish_milestone_and_lag():
 def test_unrepresentable_schedule():
     with pytest.raises(InvalidDependency):
         calendar_plan("2026-01-01", {1: 2**63 - 1}, {})
+
+
+def test_company_holidays_and_working_weekends():
+    overrides = {"2026-01-02": 0, "2026-01-03": 240, "2026-01-05": 0}
+    plan, _ = calendar_plan("2026-01-02", {1: 2, 2: 1}, {(1, 2): 0}, overrides)
+    assert plan[1]["start"] == "2026-01-03"
+    assert plan[1]["finish"] == "2026-01-06"
+    assert plan[2]["start"] == "2026-01-07"

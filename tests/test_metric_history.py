@@ -219,3 +219,31 @@ def test_scrum_late_start_zero_and_cancellation(path):
     assert result.baseline_sp == result.velocity_sp == 0
     point, = result.days
     assert point.scope_sp == 5 and point.done_sp == point.remaining_sp == point.ideal_sp == 0
+
+
+def test_scrum_baseline_counts_only_leaves_at_start(path):
+    issues, sprints = IssueService(path), SprintService(path)
+    sid = sprints.plan(1, SprintPlan(goal="Иерархия", start_date=DAY, end_date=NEXT))
+    parent = issues.create(1, TASK)
+    estimate(issues, 1, 5, None)
+    issues.create(1, TASK)
+    issues.refine(1, 2, BacklogEdit(expected_version=1, sp=3, hours=None,
+                                   priority="High", rank=2, epic_id=None))
+    issues.edit_details(1, 2, IssueDetails(expected_version=2, parent_id=parent.id,
+                                          title=TASK.title, description="", priority="High",
+                                          acceptance_criteria="", labels="", start_date=None,
+                                          due_date=None, predecessors=""))
+    for number in (1, 2):
+        member = SprintMember(expected_version=number, number=number, issue_version=number + 1)
+        sprints.change_scope(1, sid, member, add=True)
+    sprints.start(1, sid, Versioned(expected_version=3))
+    active = MetricsService(path).scrum(1, sid, DAY)
+    point, = active.days
+    assert active.baseline_sp == point.ideal_sp == point.remaining_sp == 3
+
+    issues.refine(1, 2, BacklogEdit(expected_version=4, sp=8, hours=None,
+                                   priority="High", rank=2, epic_id=None))
+    sprints.close(1, sid, Versioned(expected_version=5))
+    closed = MetricsService(path).scrum(1, sid, DAY)
+    assert closed.baseline_sp == closed.days[0].ideal_sp == 3
+    assert closed.days[0].remaining_sp == 8

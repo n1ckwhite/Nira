@@ -33,7 +33,7 @@ def changes(db, pid, day, cutoff):
 
 def sprint_period(db, pid, sid, day):
     return db.execute("""
-        SELECT s.goal, s.end_date, a.virtual_date, s.baseline_sp, c.virtual_date, c.id
+        SELECT s.goal, s.end_date, a.virtual_date, a.id, c.virtual_date, c.id
         FROM sprints s
         LEFT JOIN domain_events a ON a.id=s.start_event AND a.virtual_date<=:day
         LEFT JOIN domain_events c ON c.id=s.close_event AND c.virtual_date<=:day

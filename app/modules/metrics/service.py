@@ -87,9 +87,9 @@ def scope(records, sid, closed):
         yield Item(iid, category=WORKFLOW_V1[values["status"]], **values), leaf
 
 
-def snapshot(db, pid, sid, day, cutoff):
+def snapshot(db, pid, sid, day, cutoff, *, frozen):
     _, records = next(replay(repo.changes(db, pid, day, cutoff), [day]))
-    closed = repo.closed_scope(db, pid, sid) if cutoff is not None else None
+    closed = repo.closed_scope(db, pid, sid) if frozen else None
     members = list(scope(records, sid, closed))
     items = tuple(item for item, _ in members)
     counts = Counter(item.status for item in items)
@@ -133,7 +133,7 @@ class MetricsService:
                 if not sprint:
                     raise NotFound
                 cutoff = sprint[0]
-            return snapshot(db, project_id, sid, as_of_day, cutoff)
+            return snapshot(db, project_id, sid, as_of_day, cutoff, frozen=cutoff is not None)
 
     def scrum(self, project_id: int, sprint_id: int, as_of_day: str) -> "ScrumReport":
         sid = Filters(sprint_id=sprint_id).sprint_id
@@ -143,10 +143,15 @@ class MetricsService:
             period = repo.sprint_period(db, project_id, sid, as_of_day)
             if not period:
                 raise NotFound
-            goal, end, started, baseline, closed, cutoff = period
+            goal, end, started, start_event, closed, cutoff = period
+            baseline = None
             points = []
             velocity = None
             if started:
+                # The stored planning baseline includes parents. Rebuild the leaf
+                # scope at start, before any later edits on the same day.
+                initial = snapshot(db, project_id, sid, started, start_event, frozen=False)
+                baseline = initial.total_sp
                 last = closed or as_of_day
                 frozen = repo.closed_scope(db, project_id, sid) if closed else None
                 start = date.fromisoformat(started)
@@ -164,7 +169,7 @@ class MetricsService:
                     if day == closed and any(item.sp is not None for item in leaves):
                         velocity = sum(row[0] for row in repo.credits(db, project_id, sid))
             return ScrumReport(project_id, sid, as_of_day, goal, started, end, closed,
-                               baseline if started else None, velocity, tuple(points))
+                               baseline, velocity, tuple(points))
 
 
 @dataclass(frozen=True)

@@ -20,9 +20,9 @@
 {% else %}
 <div class="home-totals">
   <section>Активные проекты<strong>{{ active }}</strong></section>
-  <section>Мои поручения<strong>{{ assignments|length }}</strong></section>
   <section>Блокеры<strong>{{ blockers|length }}</strong></section>
-  <section>Просрочено<strong>{{ overdue }}</strong></section>
+  <section>Задачи со сроком<strong>{{ deadlines|length }}</strong></section>
+  <section>Ближайшие встречи<strong>{{ meeting_count }}</strong></section>
 </div>
 <div class="columns">
   <div class="home-stack">

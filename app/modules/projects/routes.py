@@ -96,6 +96,12 @@ def home(request: Request):
 
 def render_home(request, status=200, message=None):
     context = SimulationService(request.app.state.settings.database_path).home()
+    if context is None:
+        if not is_partial(request):
+            return RedirectResponse("/projects", status_code=303, headers={"Vary": "HX-Request"})
+        response = render(request, status=status, day_error=message)
+        response.headers["HX-Replace-Url"] = "/projects"
+        return response
     context.update(partial=is_partial(request), page="home", csrf=request.app.state.csrf,
                    advance_id=token_hex(16), day_error=message)
     return templates.TemplateResponse(request=request, name="pages/home.html", context=context,

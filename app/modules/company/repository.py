@@ -121,7 +121,7 @@ def next_overtime_day(db, workspace, after):
 
 def upcoming_meetings(db, workspace, day):
     return [dict(row) for row in db.execute("""
-        SELECT c.project_id,p.key,c.day,c.start_minute,c.minutes,e.name
+        SELECT c.project_id,p.key,c.day,c.start_minute,c.minutes,e.name,COUNT(*) OVER () AS total
         FROM capacity_entries c JOIN projects p ON p.id=c.project_id
         JOIN employees e ON e.id=c.employee_id
         WHERE c.workspace_id=? AND c.kind='meeting' AND c.day>=? AND e.active=1

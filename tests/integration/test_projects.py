@@ -1801,6 +1801,10 @@ async def test_calendar_upgrade_gantt_and_atomic_range(tmp_path):
         page = await browser.get("/projects")
         token = {"csrf": re.search('name="csrf" value="([^"]+)"', page.text)[1]}
         await calendar_setup(browser, token, settings)
+        legacy = await browser.get("/")
+        assert legacy.status_code == 303 and legacy.headers["location"] == "/projects"
+        partial = await browser.get("/", headers=HX)
+        assert partial.headers["HX-Replace-Url"] == "/projects" and "План" in partial.text
         before = set(tmp_path.glob("*.bak"))
         script = MIGRATIONS / "018_capacity.sql"
         (scripts / script.name).write_bytes(script.read_bytes())
@@ -2194,6 +2198,20 @@ async def test_project_events_and_date_share_snapshot(web, monkeypatch):
     assert 'name="expected_day" value="2032-05-04"' in refreshed and "Добавить запрос" in refreshed
 
 
+async def test_home_counts_meetings_beyond_preview(web):
+    from app.modules.company.service import CompanyService
+
+    browser, token, settings = web
+    await calendar_setup(browser, token, settings)
+    company = CompanyService(settings.database_path)
+    for i, day in enumerate((4, 5, 6, 7, 10, 11)):
+        company.schedule(1, f"2032-05-{day:02d}", 1, "meeting",
+                         dict(expected_version=4 + i, minutes=30, start="09:00"))
+    page = (await browser.get("/")).text
+    assert "Ближайшие встречи<strong>6</strong>" in page
+    assert page.count("в 09:00") == 5
+
+
 async def test_home_empty_and_three_days(web):
     from app.modules.company.service import CompanyService
     from app.modules.projects.schemas import IssueMove, WorkPlan
@@ -2221,6 +2239,7 @@ async def test_home_empty_and_three_days(web):
     assert (await browser.post("/projects/1/issues/2/details", data=token | dependent)).status_code == 303
     page = (await browser.get("/")).text
     assert "Ждём доступ" in page and "Проверить &lt;план&gt;" in page and "Сегодня" in page
+    assert "Задачи со сроком<strong>1</strong>" in page and "Ближайшие встречи<strong>1</strong>" in page
     assert "09:00" in page and "1380 мин" in page and "Добавить запрос" not in page
     url = "/simulation/advance?home=1"
     assert (await browser.post(url, data=dict(expected_day=day, command_id="a"))).status_code == 403
@@ -2229,7 +2248,8 @@ async def test_home_empty_and_three_days(web):
         response = await browser.post(url, data=data, headers=HX)
         assert response.status_code == 200 and "<html" not in response.text
         assert 'Рабочий день' in response.text and f'value="{following}"' in response.text
-        assert "Просрочено<strong>1</strong>" in response.text and "09:00" not in response.text
+        assert "Ближайшие встречи<strong>0</strong>" in response.text and "09:00" not in response.text
+        assert "<strong>Просрочено</strong>" in response.text
         retry = await browser.post(url, data=data)
         assert retry.status_code == 303 and retry.headers["location"] == "/"
         if not i:

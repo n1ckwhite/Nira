@@ -51,6 +51,10 @@ def record_day(db, workspace, key, day, following, version, rules, snapshot):
                   WHERE id=?""", (following, version, workspace))
 
 
+def has_calendar(db):
+    return db.execute("SELECT 1 FROM schema_migrations WHERE version=18").fetchone() is not None
+
+
 def visible_events(db, workspace, *, recent=None):
     # The projects overview remains readable during upgrades from earlier schemas.
     if not db.execute("SELECT 1 FROM schema_migrations WHERE version=22").fetchone():

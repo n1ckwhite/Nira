@@ -38,6 +38,10 @@
       <label>{{ label }}<input name="{{ key }}" inputmode="decimal" maxlength="20"{% if key != 'forecast' %} required{% endif %}
         value="{{ draft.get(key, '') if action == 'plan' and draft else (rubles(plan[key]) if plan and plan[key] is not none else '') }}"></label>
       {% endfor %}
+      {% if action == 'plan' and plan_conflict %}
+      <label><input type="checkbox" name="confirm_version" value="{{ plan.version if plan else 1 }}" required>
+        Подтверждаю сохранение черновика на {{ virtual_date }} поверх версии {{ plan.version if plan else 1 }}</label>
+      {% endif %}
       <button>Сохранить бюджет</button>
     </form>
   </details>
@@ -87,7 +91,7 @@
   <tbody>{% for entry in ledger|reverse %}
     <tr><td>{{ entry.day }}</td><td>{{ labels[entry.category] }}</td><td>{{ money(entry.amount) }}</td>
       <td>{% if entry.number %}<a href="/projects/{{ project.id }}/issues/{{ entry.number }}">{{ entry.source }}</a>{% else %}{{ entry.source }}{% endif %}</td>
-      <td>{{ entry.details }}{% if entry.minutes %} · {{ entry.minutes }} мин · {{ money(entry.rate) }}/ч{% endif %}</td></tr>
+      <td>{{ entry.details }}{% if entry.minutes %} · №{{ entry.employee_id }} · {{ entry.minutes }} мин · {{ money(entry.rate) }}/ч{% endif %}</td></tr>
   {% endfor %}</tbody></table>
 </section>
 {% else %}<p>Работа и расходы пока не зарегистрированы.</p>{% endif %}

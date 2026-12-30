@@ -26,7 +26,7 @@ def render(request, pid, day=None, status=200, error=None, action=None, draft=No
         status, error = 422, "Проверьте дату. Доступны текущий и прошлые виртуальные дни."
     context.update(partial=is_partial(request), page="budget", csrf=request.app.state.csrf,
                    labels=LABELS, money=money, rubles=rubles, error=error, action=action,
-                   draft=draft or {}, notice=notice)
+                   draft=draft or {}, notice=notice, plan_conflict=status == 409)
     headers = {"Cache-Control": "no-store", "Vary": "HX-Request"}
     if error:
         headers["HX-Push-Url"] = "false"
@@ -54,6 +54,8 @@ def change_budget(request: Request, project_id: str, action: str, data: FormData
         return render(request, pid, status=422, error="Отправьте форму из бюджета проекта.")
     try:
         if action == "plan":
+            if "confirm_version" in data:
+                data["expected_version"] = data.pop("confirm_version")
             service(request).revise(pid, data, expected_day=expected_day)
             notice = "Бюджет сохранён."
         else:
@@ -64,7 +66,7 @@ def change_budget(request: Request, project_id: str, action: str, data: FormData
                       error="Проверьте обязательные поля и суммы в рублях. Допустимо до двух знаков после запятой.")
     except Conflict as exc:
         return render(request, pid, status=409, action=action, error=str(exc),
-                      draft=data if action == "expense" else None)
+                      draft=data)
     if is_partial(request):
         return render(request, pid, notice=notice)
     return RedirectResponse(f"/projects/{pid}/budget", status_code=303)

@@ -125,3 +125,22 @@ def test_budget_upgrade_restore(tmp_path):
         assert restored.execute("SELECT MAX(version) FROM schema_migrations").fetchone() == (27,)
         assert restored.execute("SELECT key FROM projects").fetchone() == ("OLD",)
         assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+
+
+@pytest.mark.anyio
+async def test_budget_conflict_confirmation(budget):
+    app = create_app(Settings(budget.path.parent))
+    draft = PLAN | dict(csrf=app.state.csrf, expected_day=budget.report(1)["day"], approved="77,23")
+    budget.revise(1, PLAN)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1") as c:
+        url = "/projects/1/budget/plan"
+        for headers in ({}, {"HX-Request": "true"}):
+            conflict = await c.post(url, data=draft, headers=headers)
+            assert conflict.status_code == 409 and 'value="77,23"' in conflict.text
+            assert 'name="confirm_version" value="2" required' in conflict.text
+        budget.revise(1, PLAN | dict(expected_version=2, approved="55"))
+        stale = await c.post(url, data=draft | dict(confirm_version=2))
+        assert stale.status_code == 409 and 'name="confirm_version" value="3"' in stale.text
+        assert budget.report(1)["plan"]["approved"] == 5500
+        assert (await c.post(url, data=draft | dict(confirm_version=3))).status_code == 303
+        assert budget.report(1)["plan"]["approved"] == 7723

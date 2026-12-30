@@ -458,3 +458,20 @@ def test_budget_shared_work_and_overtime(path):
     assert person["utilization"] == 100
     assert report["actual"] == 410 * 3000 + 1
     assert budget.report(pid)["actual"] == 100 * 3000
+
+
+def test_budget_historical_employee_name(path):
+    from app.modules.management.budget import BudgetService
+
+    budget = BudgetService(path)
+    plan(path)
+    SimulationService(path).advance(1, DAY, "close")
+    before = budget.report(1, DAY)
+    CompanyService(path).apply(1, "edit", dict(
+        expected_version=5, employee_id=1, name="Новое имя", role="BE", seniority="Middle",
+        rate="100", productivity=100, morale=80, fatigue=80))
+    assert budget.report(1)["resources"][0]["name"] == "Новое имя"
+    assert budget.report(1)["ledger"] == before["ledger"]
+    assert budget.report(1, DAY)["resources"] == before["resources"]
+    assert before["ledger"][0]["employee_id"] == 1
+    assert before["ledger"][0]["details"] == before["resources"][0]["name"]

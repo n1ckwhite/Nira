@@ -65,7 +65,7 @@ def money(value):
     return ("−" if value < 0 else "") + rubles(abs(value)) + " ₽"
 
 
-def resources(db, pid, day, today):
+def resources(db, pid, day, today, names):
     workspace = projects.WORKSPACE
     if day == today:
         workday = calendar.workdays(db, workspace, day, day).get(day, default_minutes(calendar_date(day)))
@@ -78,7 +78,7 @@ def resources(db, pid, day, today):
     for eid, project_id, minutes in repo.worked(db, day):
         target = own if project_id == pid else other
         target[eid] += minutes
-    people = repo.team(db, pid, day)
+    people = repo.team(db, pid, day, names)
     for person in people:
         eid = person["id"]
         cap = capacity.get(eid, {})
@@ -147,7 +147,8 @@ class BudgetService:
             if day > today:
                 raise InvalidDay
             revisions = repo.revisions(db, pid, day)
-            ledger = repo.ledger(db, pid, day)
+            names = repo.profile_names(db, day)
+            ledger = repo.ledger(db, pid, day, names)
             return dict(project=project, projects=projects.projects(db), virtual_date=today, day=day,
-                        revisions=revisions, ledger=ledger, resources=resources(db, pid, day, today),
+                        revisions=revisions, ledger=ledger, resources=resources(db, pid, day, today, names),
                         **totals(revisions, ledger))

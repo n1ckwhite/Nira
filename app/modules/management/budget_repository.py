@@ -1,4 +1,6 @@
 import json
+from bisect import bisect_right
+from collections import defaultdict
 
 from app.modules.projects.repository import WORKSPACE, audit
 
@@ -34,28 +36,47 @@ def revisions(db, pid, day):
     """, (pid, day))]
 
 
-def ledger(db, pid, day):
-    return [dict(row) for row in db.execute("""
+def profile_names(db, day):
+    history = defaultdict(list)
+    for event_id, payload in db.execute("""
+        SELECT id,payload FROM domain_events
+        WHERE workspace_id=? AND virtual_date<=? AND event_type IN ('company.create','company.edit')
+        ORDER BY id
+    """, (WORKSPACE, day)):
+        profile = json.loads(payload)
+        history[profile["employee_id"]].append((event_id, profile["name"]))
+    return history
+
+
+def ledger(db, pid, day, names):
+    rows = [dict(row) for row in db.execute("""
         SELECT e.virtual_date AS day,x.category,x.amount,x.source,x.details,x.event_id,
-               NULL AS minutes,NULL AS rate,NULL AS number
+               NULL AS minutes,NULL AS rate,NULL AS number,NULL AS employee_id
         FROM expenses x JOIN domain_events e ON e.id=x.event_id
         WHERE x.project_id=? AND e.virtual_date<=?
         UNION ALL
-        SELECT w.day,'work',w.cost_kopecks,p.key||'-'||i.number,e.name,w.event_id,
-               w.minutes,w.rate_kopecks,i.number
+        SELECT w.day,'work',w.cost_kopecks,p.key||'-'||i.number,NULL,w.event_id,
+               w.minutes,w.rate_kopecks,i.number,w.employee_id
         FROM issue_work_logs w JOIN issues i ON i.id=w.issue_id
-        JOIN projects p ON p.id=i.project_id JOIN employees e ON e.id=w.employee_id
+        JOIN projects p ON p.id=i.project_id
         WHERE i.project_id=? AND w.day<=?
         ORDER BY day,event_id
     """, (pid, day, pid, day))]
+    for row in rows:
+        if row["employee_id"] is not None:
+            versions = names[row["employee_id"]]
+            index = bisect_right(versions, row["event_id"], key=lambda item: item[0])
+            row["details"] = versions[index - 1][1] if index else "Сотрудник"
+    return rows
 
 
-def team(db, pid, day):
-    return [dict(row) for row in db.execute("""
-        SELECT e.id,e.name FROM project_members m JOIN employees e ON e.id=m.employee_id
+def team(db, pid, day, names):
+    return [dict(id=eid, name=names[eid][-1][1] if names[eid] else "Сотрудник")
+            for eid, in db.execute("""
+        SELECT m.employee_id FROM project_members m
         JOIN domain_events j ON j.id=m.joined_event LEFT JOIN domain_events l ON l.id=m.left_event
         WHERE m.project_id=? AND j.virtual_date<=? AND (l.id IS NULL OR l.virtual_date>?)
-        ORDER BY e.id
+        ORDER BY m.employee_id
     """, (pid, day, day))]
 
 

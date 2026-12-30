@@ -41,6 +41,7 @@
         <a href="/projects/{{ project.id }}/reports"{% if page == 'reports' %} aria-current="page"{% endif %}>Отчёты</a>
         <a href="/projects/{{ project.id }}/risks"{% if page == "risks" %} aria-current="page"{% endif %}>Риски</a>
         <a href="/projects/{{ project.id }}/budget"{% if page == "budget" %} aria-current="page"{% endif %}>Бюджет</a>
+        <a href="/projects/{{ project.id }}/changes"{% if page == "changes" %} aria-current="page"{% endif %}>Управление изменениями</a>
         <a href="/projects/{{ project.id }}/requirements"{% if page == 'requirements' %} aria-current="page"{% endif %}>Требования и SMART</a>
         {% if project.methodology in ('Scrum', 'Scrumban') %}
         <a href="/projects/{{ project.id }}/sprints"{% if page == 'sprints' %} aria-current="page"{% endif %}>Спринты</a>
@@ -61,7 +62,7 @@
         <nav aria-label="Путь" class="crumbs">
           {% if project %}
           <a href="/projects">Проекты</a> /
-          {% if page in ('issue', 'backlog', 'board', 'sprints', 'phases', 'requirements', 'wbs', 'cpm', 'gantt', 'team', 'calendar', 'reports', 'risks', 'budget') %}
+          {% if page in ('issue', 'backlog', 'board', 'sprints', 'phases', 'requirements', 'wbs', 'cpm', 'gantt', 'team', 'calendar', 'reports', 'risks', 'budget', 'changes') %}
           <a href="/projects/{{ project.id }}">{{ project.name }}</a> /
           {% endif %}
           {% endif %}

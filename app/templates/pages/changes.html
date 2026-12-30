@@ -1,0 +1,129 @@
+{% extends "layouts/base.html" %}
+{% set root = '/projects/' ~ project.id %}
+{% set base = root ~ '/changes/' %}
+{% block title %}Управление изменениями{% endblock %}
+{% macro form(kind, label, rid=none) %}
+  {% set v = draft if action == kind and (not rid or draft.get('request_id') == rid|string) else {} %}
+  <form method="post" action="{{ base ~ kind }}" hx-post="{{ base ~ kind }}" hx-disabled-elt="find button">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="expected_version" value="{{ project.version }}">
+    <input type="hidden" name="expected_day" value="{{ virtual_date }}">
+    {% if rid %}<input type="hidden" name="request_id" value="{{ rid }}">{% endif %}
+    {{ caller(v) }}
+    <button>{{ label }}</button>
+  </form>
+{% endmacro %}
+{% macro person(v, key, label, choices) %}
+  <label>{{ label }}
+    <select name="{{ key }}" required>
+      <option value="">Выберите участника</option>
+      {% for id, p in choices.items() %}
+      <option value="{{ id }}"{% if v.get(key) == id|string %} selected{% endif %}>{{ p.name }} · {{ p.role }}</option>
+      {% endfor %}
+    </select>
+  </label>
+{% endmacro %}
+{% macro plan(n) %}
+  {% if n %}<a href="{{ root }}/gantt?revision={{ n }}">план №{{ n }}</a>{% else %}нет плана{% endif %}
+{% endmacro %}
+{% block content %}
+<h1>Управление изменениями · {{ project.key }}</h1>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if notice %}<p role="status">{{ notice }}</p>{% endif %}
+<div class="columns">
+  <div>
+    <section class="sprint">
+      <h2>Запросы на изменение</h2>
+      <p>Текущая версия Ганта · {{ plan(baseline) }}</p>
+      {% if approvers %}
+      <details{% if action == 'submit' or not requests %} open{% endif %}>
+        <summary>Новый запрос</summary>
+        {% call(v) form('submit', 'Передать на согласование') %}
+          <label>Название<input name="title" maxlength="200" value="{{ v.title }}" required></label>
+          {{ person(v, 'requester', 'Инициатор', people) }}
+          {{ person(v, 'approver', 'Согласующий', approvers) }}
+          <label>Утверждённое требование
+            <select name="requirement"><option value="">Без привязки</option>
+              {% for n, rev in requirements.items() %}
+              <option value="{{ n }}"{% if v.requirement == n|string %} selected{% endif %}>REQ-{{ n }} · v{{ rev }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          {% for key, label in [('reason','Причина'),('scope','Что изменится в составе работ'),('impact','Влияние на сроки, стоимость и риски')] %}
+          <label>{{ label }}<textarea name="{{ key }}" maxlength="1000" required>{{ v.get(key,'') }}</textarea></label>
+          {% endfor %}
+        {% endcall %}
+      </details>
+      {% else %}<p>Чтобы создать запрос, добавьте участника с правом согласования.</p>{% endif %}
+    </section>
+    {% for r in requests %}
+    <section class="sprint" id="cr-{{ r.id }}">
+      <h2>CR-{{ r.id }} · {{ r.title }}</h2>
+      <p><span class="badge">{{ {'approved':'Одобрен','rejected':'Отклонён'}.get(r.outcome,'На согласовании') }}</span>
+        {{ r.submitted }} · {{ people[r.requester].name }} · {{ plan(r.baseline) }}</p>
+      {% if r.requirement %}<a href="{{ root }}/requirements#req-{{ r.requirement }}">REQ-{{ r.requirement }} · v{{ r.revision }}</a>{% endif %}
+      <p class="description"><strong>Причина</strong><br>{{ r.reason }}</p>
+      <p class="description"><strong>Состав работ</strong><br>{{ r.scope }}</p>
+      <p class="description"><strong>Влияние</strong><br>{{ r.impact }}</p>
+      <p>Согласующий · {{ people[r.approver].name }}</p>
+      {% if r.outcome %}
+      <p class="description">{{ r.decided }} · {{ plan(r.decision_baseline) }}<br>{{ r.rationale }}</p>
+      {% if r.number %}
+      <p>Добавлена задача <a href="{{ root }}/issues/{{ r.number }}">{{ project.key }}-{{ r.number }}</a></p>
+      <p>Включена в версии Ганта · {% for n in r.plans %}{{ plan(n) }} {% else %}пока ни в одну{% endfor %}</p>
+      {% endif %}
+      {% else %}
+      <details{% if action == 'decide' and draft.request_id == r.id|string %} open{% endif %}>
+        <summary>Записать виртуальное решение</summary>
+        <p>Одобрение добавит задачу в бэклог. Для пересмотра сроков сохраните новую версию Ганта.</p>
+        {% call(v) form('decide', 'Зафиксировать решение', r.id) %}
+          <label>Решение<select name="outcome" required><option value="">Выберите решение</option>
+            <option value="approved"{% if v.outcome == 'approved' %} selected{% endif %}>Одобрить</option>
+            <option value="rejected"{% if v.outcome == 'rejected' %} selected{% endif %}>Отклонить</option>
+          </select></label>
+          <label>Обоснование<textarea name="rationale" maxlength="1000" required>{{ v.rationale }}</textarea></label>
+        {% endcall %}
+      </details>
+      {% endif %}
+      <details{% if action == 'contact' and draft.request_id == r.id|string %} open{% endif %}>
+        <summary>Журнал общения ({{ r.contacts|length }})</summary>
+        {% for c in r.contacts %}
+        <p class="description">{{ c.virtual_date }} · {{ people[c.stakeholder].name }} · {{ people[c.stakeholder].channel }}<br>{{ c.summary }}</p>
+        {% endfor %}
+        {% call(v) form('contact', 'Записать итог', r.id) %}
+          {{ person(v, 'stakeholder', 'Участник', people) }}
+          <label>Итог общения<textarea name="summary" maxlength="1000" required>{{ v.summary }}</textarea></label>
+        {% endcall %}
+      </details>
+    </section>
+    {% endfor %}
+  </div>
+  <div>
+    <section class="sprint">
+      <h2>Заинтересованные стороны</h2>
+      <details{% if not approvers or action == 'register' %} open{% endif %}>
+        <summary>Добавить в реестр</summary>
+        {% call(v) form('register', 'Добавить участника') %}
+          {% for key, label, size in [('name','Вымышленное имя',120),('role','Роль',120),('channel','Канал связи',120),('cadence','Когда и как часто связываться',200)] %}
+          <label>{{ label }}<input name="{{ key }}" maxlength="{{ size }}" value="{{ v.get(key,'') }}" required></label>
+          {% endfor %}
+          {% for key, label in [('influence','Влияние'),('interest','Интерес')] %}
+          <label>{{ label }} от 1 до 5<input name="{{ key }}" type="number" min="1" max="5" required value="{{ v.get(key,'') }}"></label>
+          {% endfor %}
+          <label>Право согласования<select name="approval"><option value="no">Нет</option>
+            <option value="yes"{% if v.approval == 'yes' %} selected{% endif %}>Да</option>
+          </select></label>
+        {% endcall %}
+      </details>
+    </section>
+    {% for p in people.values() %}
+    <section class="sprint">
+      <h3>{{ p.name }} · {{ p.role }}</h3>
+      <p>Влияние {{ p.influence }}/5 · Интерес {{ p.interest }}/5</p>
+      <p>{{ p.channel }} · {{ p.cadence }}</p>
+      <p>{{ 'Может согласовывать' if p.approval == 'yes' else 'Без права согласования' }} · с {{ p.virtual_date }}</p>
+    </section>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

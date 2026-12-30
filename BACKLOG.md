@@ -49,7 +49,7 @@
 | NIRA-041 | F7 | DONE | Risk register/matrix | NIRA-040 | 1..5 scores, mitigation/trigger/owner, realised risk связан с issue. |
 | NIRA-042 | F7 | DONE | Budget и resource views | NIRA-041 | Копейки, logs+expenses, approved/planned/actual/forecast, shared load. |
 | NIRA-043 | F7 | DONE | EVM и project reports | NIRA-042 | Baseline, PV/EV/AC, null divisions, без SP-to-money. |
-| NIRA-044 | F7 | TODO | Stakeholders и change control | NIRA-043 | Approval, communication, CR, traceability, scope/baseline history. |
+| NIRA-044 | F7 | DONE | Stakeholders и change control | NIRA-043 | Approval, communication, CR, traceability, scope/baseline history. |
 | NIRA-045 | F7 | TODO | Quality, releases и incidents | NIRA-044 | Gates, defects, technical debt, release acceptance, RCA/postmortem. |
 | NIRA-046 | F7 | TODO | Documents и closure | NIRA-045 | Versioned templates, virtual approvals, closure, lessons learned. |
 | NIRA-047 | F8 | TODO | Internship onboarding | NIRA-046 | Вымышленная компания, первая встреча, документы, поручения, первый день. |

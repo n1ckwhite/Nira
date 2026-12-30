@@ -15,6 +15,7 @@ from app.modules.communication.meeting_routes import router as meeting_router
 from app.modules.communication.proposal_routes import router as proposal_router
 from app.modules.communication.routes import router as inbox_router
 from app.modules.management.budget_routes import router as budget_router
+from app.modules.management.change_routes import router as change_router
 from app.modules.management.routes import router as risk_router
 from app.modules.projects.routes import router
 from app.modules.projects.service import NotFound
@@ -36,6 +37,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(router)
     application.include_router(risk_router)
     application.include_router(budget_router)
+    application.include_router(change_router)
     application.include_router(inbox_router)
     application.include_router(meeting_router)
     application.include_router(proposal_router)

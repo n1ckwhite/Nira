@@ -589,10 +589,13 @@ def gantt_baseline(request: Request, project_id: str, data: FormData, revision: 
     return RedirectResponse(url, status_code=303)
 
 
-def team_page(request, pid, scope, role, employee=None, status=200, error=None, values=None, action=None):
+def team_page(request, pid, scope, role, employee=None, status=200, error=None, values=None, action=None, created=None):
     service = CompanyService(request.app.state.settings.database_path)
     eid = identifier(employee) if employee not in (None, "new") else None
     context = service.team(pid, scope, role, eid)
+    context["conflict"] = status == 409 and eid is not None
+    context["added"] = next((p for p in context["people"]
+                             if p["id"] == created and pid in p["projects"]), None)
     query = urlencode({"scope": scope, "role": role})
     context.update(partial=is_partial(request), page="team", csrf=request.app.state.csrf, query=query,
                    error=error, errors={}, action=action, values=values or {}, employee=employee)
@@ -601,8 +604,9 @@ def team_page(request, pid, scope, role, employee=None, status=200, error=None, 
 
 
 @router.get("/projects/{project_id}/team", response_class=HTMLResponse)
-def team(request: Request, project_id: str, scope: str = "project", role: str = "", employee: str | None = None):
-    return team_page(request, identifier(project_id), scope, role, employee)
+def team(request: Request, project_id: str, scope: str = "project", role: str = "", employee: str | None = None,
+         created: str | None = None):
+    return team_page(request, identifier(project_id), scope, role, employee, created=identifier(created) if created else None)
 
 
 @router.post("/projects/{project_id}/team/{action}")
@@ -615,12 +619,12 @@ def team_command(request: Request, project_id: str, action: str, data: FormData,
     if action == "create":
         employee = "new"
     try:
-        service.apply(pid, action, data)
+        result = service.apply(pid, action, data)
     except InvalidMembership as exc:
         return team_page(request, pid, scope, role, status=422, error=str(exc))
     except StaleVersion:
         return team_page(request, pid, scope, role, employee, 409, "Компания изменилась. Проверьте текущие данные.",
-                         data if action == "create" else None)
+                         data if action in ("create", "edit") else None)
     except ValidationError as exc:
         labels = {"name": "название или имя", "role": "роль", "seniority": "уровень", "persona": "характер",
                   "skills": "компетенции", "rate": "ставку", "productivity": "продуктивность",
@@ -632,9 +636,14 @@ def team_command(request: Request, project_id: str, action: str, data: FormData,
         if "expected_version" in invalid:
             data.pop("expected_version", None)
         return team_page(request, pid, scope, role, employee, 422, "Проверьте " + ", ".join(fields) + ".", data, action)
+    created = result["employee_id"] if action == "create" else None
+    if created and role != data["role"]:
+        role = ""
     url = f"/projects/{pid}/team?" + urlencode({"scope": scope, "role": role})
     if is_partial(request):
-        response = team_page(request, pid, scope, role)
+        response = team_page(request, pid, scope, role, created=created)
         response.headers["HX-Replace-Url"] = url
         return response
+    if created:
+        url += f"&created={created}"
     return RedirectResponse(url, status_code=303)

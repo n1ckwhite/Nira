@@ -15,11 +15,25 @@
 {% set url = base ~ '?' ~ query ~ '&employee=' ~ id %}
 <a href="{{ url }}" data-issue="team-{{ id }}" hx-get="{{ url }}" hx-push-url="false">{{ label }}</a>
 {% endmacro %}
+{% macro profile_fields(v) %}
+    <label>Имя<input name="name" required maxlength="120" value="{{ v.name }}"></label>
+    <label>Роль<select name="role" required><option value="">Выберите роль</option>
+      {% for item in roles %}<option value="{{ item }}"{% if v.role == item %} selected{% endif %}>{{ item }}</option>{% endfor %}
+    </select></label>
+    <label>Уровень<input name="seniority" required maxlength="60" value="{{ v.seniority }}"></label>
+    <label>Компетенции через запятую<input name="skills" maxlength="500" value="{{ v.skills }}"></label>
+    <label>Ставка, ₽/час<input name="rate" inputmode="decimal" required placeholder="0,00" value="{{ v.rate }}"></label>
+    {% for field, label, low, high in [('productivity','Продуктивность',60,140),('morale','Настрой',0,100),('fatigue','Коэффициент работоспособности с учётом усталости',50,100)] %}
+    <label>{{ label }}, % ({{ low }}–{{ high }})<input type="number" name="{{ field }}" required min="{{ low }}" max="{{ high }}" value="{{ v.get(field, 100) }}"></label>
+    {% endfor %}
+    <label>Характер и стиль общения<textarea name="persona" maxlength="1000">{{ v.persona }}</textarea></label>
+{% endmacro %}
 {% block content %}
 <div class="backlog-heading">
   <h1>Команда · {{ project.key }}</h1>
   {% if company.name %}{{ profile_link('new', 'Добавить сотрудника') }}{% endif %}
 </div>
+{% if added %}<p role="status">Добавлен в команду {{ project.key }} сотрудник {{ added.name }} · №{{ added.id }}.</p>{% endif %}
 {% if error and (not employee or not company.name) %}<p role="alert">{{ error }}</p>{% endif %}
 <section>
   {% if company.name %}<h2>{{ company.name }}</h2><details{% if action == 'company' %} open{% endif %}><summary>Изменить название компании</summary>
@@ -69,19 +83,20 @@
   <h2>{{ 'Профиль №' ~ current.id if current else 'Новый сотрудник' }}</h2>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   <p>{{ 'Изменения профиля действуют во всех проектах.' if current else 'Сотрудник войдёт в команду ' ~ project.key ~ '. Используйте вымышленные данные.' }}</p>
+  {% if conflict %}
+    <details>
+      <summary>Сравнить с сохранённым профилем</summary>
+      <fieldset disabled>
+        <legend>Сохранённый профиль</legend>
+        {{ profile_fields(current) }}
+      </fieldset>
+    </details>
+    <h3>Ваш черновик</h3>
+    <p>Сравните данные перед сохранением. Черновик заменит все поля профиля.</p>
+  {% endif %}
   {% set v = values or current or {} %}
-  {% call command('edit' if current else 'create', 'Сохранить профиль' if current else 'Добавить в команду', current) %}
-    <label>Имя<input name="name" required maxlength="120" value="{{ v.name }}"></label>
-    <label>Роль<select name="role" required><option value="">Выберите роль</option>
-      {% for item in roles %}<option value="{{ item }}"{% if v.role == item %} selected{% endif %}>{{ item }}</option>{% endfor %}
-    </select></label>
-    <label>Уровень<input name="seniority" required maxlength="60" value="{{ v.seniority }}"></label>
-    <label>Компетенции через запятую<input name="skills" maxlength="500" value="{{ v.skills }}"></label>
-    <label>Ставка, ₽/час<input name="rate" inputmode="decimal" required placeholder="0,00" value="{{ v.rate }}"></label>
-    {% for field, label, low, high in [('productivity','Продуктивность',60,140),('morale','Настрой',0,100),('fatigue','Коэффициент работоспособности с учётом усталости',50,100)] %}
-    <label>{{ label }}, % ({{ low }}–{{ high }})<input type="number" name="{{ field }}" required min="{{ low }}" max="{{ high }}" value="{{ v.get(field, 100) }}"></label>
-    {% endfor %}
-    <label>Характер и стиль общения<textarea name="persona" maxlength="1000">{{ v.persona }}</textarea></label>
+  {% call command('edit' if current else 'create', 'Применить черновик' if conflict else 'Сохранить профиль' if current else 'Добавить в команду', current) %}
+    {{ profile_fields(v) }}
   {% endcall %}
   {% if current and not current.projects %}
     {{ command('deactivate' if current.active else 'activate', 'Деактивировать профиль' if current.active else 'Активировать профиль', current) }}

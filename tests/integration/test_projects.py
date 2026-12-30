@@ -1686,3 +1686,41 @@ async def test_team_role_catalog_and_rate_boundaries(web):
     with connect(settings.database_path) as db:
         assert db.execute("SELECT COUNT(DISTINCT role),MIN(rate_kopecks),MAX(rate_kopecks) FROM employees").fetchone() == (
             18, 0, 2**63 - 1)
+
+
+@pytest.mark.parametrize("headers", [{}, HX])
+async def test_team_conflict_keeps_draft_for_explicit_retry(web, headers):
+    browser, token, _ = web
+    await browser.post("/projects", data=token | PROJECT)
+    team = "/projects/1/team"
+    await browser.post(team + "/company", data=token | dict(name="X", expected_version=1))
+    await browser.post(team + "/create", data=token | PROFILE | dict(expected_version=2))
+    edit = token | PROFILE | dict(employee_id=1, expected_version=3)
+    await browser.post(team + "/edit", data=edit | dict(name="Актуальное", rate="900"))
+    draft = edit | dict(name="Черновик", persona="<draft>", rate="777")
+    conflict = await browser.post(team + "/edit", data=draft, headers=headers)
+    assert conflict.status_code == 409
+    current, form = conflict.text.split('action="/projects/1/team/edit?')
+    assert 'value="Актуальное"' in current and 'value="900,00"' in current
+    assert 'value="Черновик"' in form and '&lt;draft&gt;' in form and 'value="777"' in form
+    assert 'name="expected_version" value="4"' in form
+    assert 'value="Актуальное"' in (await browser.get(team + "?employee=1")).text
+    saved = await browser.post(team + "/edit", data=draft | dict(expected_version=4), headers=headers)
+    assert saved.status_code == (200 if headers else 303)
+    assert 'value="Черновик"' in (await browser.get(team + "?employee=1")).text
+
+
+@pytest.mark.parametrize("headers", [{}, HX])
+async def test_team_create_visible_under_role_filter(web, headers):
+    browser, token, _ = web
+    await browser.post("/projects", data=token | PROJECT)
+    team = "/projects/1/team"
+    await browser.post(team + "/company", data=token | dict(name="X", expected_version=1))
+    for version, role in enumerate(("BE", "QA"), 2):
+        data = token | PROFILE | dict(role=role, expected_version=version, name="Новый " + role)
+        result = await browser.post(team + "/create?scope=company&role=QA", data=data, headers=headers)
+        url = result.headers["HX-Replace-Url" if headers else "location"]
+        assert "scope=company" in url and ("role=QA" in url) == (role == "QA")
+        page = result if headers else await browser.get(url)
+        assert 'role="status"' in page.text and "Добавлен в команду" in page.text
+        assert "Новый " + role in page.text.split("<tbody>")[1]

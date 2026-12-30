@@ -1,7 +1,6 @@
 # Latest checkpoint
 
-- 2026-12-30 · task/NIRA-034, local only, no push. NIRA-034 DONE, F5 in progress.
-- app/main.py selects OpenRouterProvider with OPENROUTER_API_KEY, otherwise FakeProvider. See app/config.py, app/integrations/llm/openrouter.py, docs/AI.md and docs/adr/0012-openrouter-client.md. Existing migration 025 required. No schema change.
-- NIRA-034 P2 fixes in app/integrations/llm/openrouter.py. Direct HTTPX transport avoids INFO reason-phrase logs. Reject encoded bodies before reading and cap raw JSON at 128 KiB.
-- Regression tests failed before fix (2, exit 1). tests/test_llm.py + tests/test_bootstrap.py exit 0 (44). Local HTTPTransport 401 with test key at INFO exit 0. make check exit 0 (197 + repeated smoke). FastAPI telemetry deprecation warning. Live smoke not run. Astra and Python 3.10 unverified.
-- No local blocker. Next NIRA-035, scoped role context and meeting orchestration. No automatic chat delivery yet.
+- 2026-12-30 · task/NIRA-035, local only, no push. NIRA-035 DONE, F5 in progress.
+- app/modules/communication/replies.py coordinates scoped DM and meeting replies. See app/templates/pages/_reply.html, docs/AI.md and docs/adr/0013-dialogue-rounds.md. Existing migration 025 required. No schema change.
+- tests/test_llm.py and tests/integration/test_projects.py targeted exit 0 (14). make check exit 0 (203 + repeated smoke). Chrome offline checks for inbox and meetings at 375/1220 px, both themes, addressed HTMX reply. FastAPI telemetry deprecation warning. Live OpenRouter, Astra and Python 3.10 unverified.
+- No local blocker. Next NIRA-036, typed proposals and scenario generation.

@@ -1,0 +1,79 @@
+{% extends "layouts/base.html" %}
+{% block title %}Рабочий день{% endblock %}
+{% block day_action %}{% include "components/advance_day.html" %}{% endblock %}
+{% macro issue_link(item) %}
+<a href="/projects/{{ item.project_id }}/issues/{{ item.number }}">{{ item.key }}-{{ item.number }} · {{ item.title }}</a>
+{% endmacro %}
+{% macro deadline(item) %}
+{% if item.due_date < virtual_date %}<strong>Просрочено</strong>{% elif item.due_date == virtual_date %}<strong>Сегодня</strong>{% endif %}
+<time datetime="{{ item.due_date }}">{{ item.due_date }}</time>
+{% endmacro %}
+{% block content %}
+{% if day_error %}<p role="alert">{{ day_error }}</p>{% endif %}
+<h1>Рабочий день</h1>
+{% if not projects %}
+<section>
+  <h2>Начните с проекта</h2>
+  <p>Здесь появятся ваши поручения, встречи и уведомления команды.</p>
+  <a href="/projects">Создать проект</a> · <a href="/scenarios/saas">Открыть сценарий SaaS</a>
+</section>
+{% else %}
+<div class="home-totals">
+  <section>Активные проекты<strong>{{ active }}</strong></section>
+  <section>Мои поручения<strong>{{ assignments|length }}</strong></section>
+  <section>Блокеры<strong>{{ blockers|length }}</strong></section>
+  <section>Просрочено<strong>{{ overdue }}</strong></section>
+</div>
+<div class="columns">
+  <div class="home-stack">
+    {% if decisions %}
+      {% with events=decisions, moves=[], heading='Требуют внимания' %}
+        {% include "components/simulation_events.html" %}
+      {% endwith %}
+    {% endif %}
+    <section>
+      <h2>Мои поручения</h2>
+      {% for item in assignments %}
+      <article>
+        {{ issue_link(item) }}
+        <p>{{ item.priority }} · {{ item.state }}{% if item.due_date %} · {{ deadline(item) }}{% endif %}</p>
+      </article>
+      {% else %}Открытых задач на вас нет.{% endfor %}
+    </section>
+    <section>
+      <h2>Блокеры</h2>
+      {% for item in blockers %}
+      <article>{{ issue_link(item) }}<p>{{ item.reason }}</p></article>
+      {% else %}Нет заблокированных задач.{% endfor %}
+    </section>
+    <section>
+      <h2>Сроки задач</h2>
+      {% for item in deadlines %}
+      <p>{{ deadline(item) }} · {{ issue_link(item) }}</p>
+      {% else %}Нет открытых задач со сроком.{% endfor %}
+    </section>
+    <section>
+      <h2>Проекты</h2>
+      {% for p in projects %}
+      <p><a href="/projects/{{ p.id }}">{{ p.key }} · {{ p.name }}</a> <span class="badge">{{ p.state }}</span></p>
+      {% endfor %}
+    </section>
+  </div>
+  <div class="home-stack">
+    <section>
+      <h2>Сегодня · {{ virtual_date }}</h2>
+      <p>По календарю · {{ minutes }} мин</p>
+      {% if available is not none %}<p>Доступно команде · {{ available }} мин</p>{% endif %}
+      <h2>Ближайшие встречи</h2>
+      {% for m in meetings %}
+      <p><a href="/projects/{{ m.project_id }}/calendar?day={{ m.day }}&amp;event=meeting">{{ m.key }} · {{ m.day }} в {{ '%02d:%02d'|format(m.start_minute // 60, m.start_minute % 60) }}</a>
+      <br>{{ m.name }} · {{ m.minutes }} мин</p>
+      {% else %}Встречи не запланированы.{% endfor %}
+    </section>
+    {% with heading='Входящие' %}
+      {% include "components/simulation_events.html" %}
+    {% endwith %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

@@ -109,3 +109,18 @@ def test_legacy_template_has_no_events(tmp_path, monkeypatch):
     sim = service.SimulationService(instance(tmp_path, monkeypatch, None))
     assert sim.advance(1, DAY, "legacy").rules_version == 5
     assert sim.events() == []
+
+
+def test_home_keeps_pending_and_only_recent_visible_notifications(tmp_path, monkeypatch):
+    rules = [NOTICE | dict(id="decision", resolution="choice"),
+             NOTICE | dict(id="secret", visibility="hidden"),
+             NOTICE | dict(id="later", offset=2)]
+    rules.extend(NOTICE | dict(id=f"notice{i}") for i in range(7))
+    sim = service.SimulationService(instance(tmp_path, monkeypatch, rules))
+    day = sim.advance(1, DAY, "open").to_day
+    page = sim.home()
+    assert len(page["decisions"]) == 1 and page["decisions"][0]["resolution"] == "choice"
+    assert len(page["events"]) == 5 and page["events"] == sim.events()[1:6]
+    assert len(sim.events()) == 8
+    sim.resolve(page["decisions"][0]["event_id"], "decline", day)
+    assert not sim.home()["decisions"]

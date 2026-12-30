@@ -87,6 +87,34 @@ class ScenarioService:
 class SimulationService:
     path: Path
 
+    def home(self):
+        if not self.path.is_file():
+            raise NotFound
+        workspace = projects.WORKSPACE
+        with connect(self.path) as db:
+            db.row_factory = Row
+            db.execute("BEGIN")
+            day = projects.virtual_date(db)
+            items = projects.projects(db)
+            if not day or not items:
+                return dict(virtual_date=day, projects=items)
+            minutes = company.workdays(db, workspace, day, day).get(day, default_minutes(calendar_date(day)))
+            capacity = daily_capacity(db, workspace, day, minutes)
+            issues = projects.workday_issues(db, workspace)
+            events = repo.visible_events(db, workspace, recent=5)
+            pending = [event for event in events if not event["outcome"]]
+            recent = [event for event in events if event["outcome"]]
+            return dict(
+                virtual_date=day, projects=items, active=sum(p["state"] == "Active" for p in items),
+                assignments=[i for i in issues if i["assignee"] == "user"],
+                blockers=[i for i in issues if i["reason"]],
+                deadlines=[i for i in issues if i["due_date"]],
+                overdue=sum(i["due_date"] < day for i in issues if i["due_date"]),
+                meetings=company.upcoming_meetings(db, workspace, day), minutes=minutes,
+                available=sum(row["available"] for row in capacity) if capacity else None,
+                decisions=pending, events=recent, moves=repo.recent_moves(db, workspace, day),
+            )
+
     def events(self):
         with connect(self.path) as db:
             db.row_factory = Row

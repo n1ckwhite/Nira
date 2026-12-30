@@ -89,9 +89,17 @@ def identifier(value: str) -> int:
     return result
 
 
-@router.get("/", include_in_schema=False)
-def home():
-    return RedirectResponse("/projects", status_code=303)
+@router.get("/", response_class=HTMLResponse)
+def home(request: Request):
+    return render_home(request)
+
+
+def render_home(request, status=200, message=None):
+    context = SimulationService(request.app.state.settings.database_path).home()
+    context.update(partial=is_partial(request), page="home", csrf=request.app.state.csrf,
+                   advance_id=token_hex(16), day_error=message)
+    return templates.TemplateResponse(request=request, name="pages/home.html", context=context,
+                                      status_code=status, headers={"Cache-Control": "no-store", "Vary": "HX-Request"})
 
 
 @router.get("/projects", response_class=HTMLResponse)
@@ -753,6 +761,16 @@ def start_saas(request: Request, data: FormData):
     return created(request, pid)
 
 
+def simulation_response(request, draft, status=200, message=None):
+    on_home = request.query_params.get("home") == "1"
+    partial = is_partial(request)
+    if status == 200 and not partial and not draft:
+        return RedirectResponse("/" if on_home else "/projects", status_code=303)
+    if on_home:
+        return render_home(request, status, message)
+    return render(request, data=draft, status=status, day_error=message, preserve_draft=partial)
+
+
 @router.post("/simulation/advance")
 def advance_day(request: Request, data: FormData):
     draft = {}
@@ -762,35 +780,25 @@ def advance_day(request: Request, data: FormData):
         draft = {field: data[field] for field in ProjectCreate.model_fields}
         data = {"expected_day": day, "command_id": key}
 
-    def page(status, message=None):
-        return render(request, data=draft, status=status, day_error=message,
-                      preserve_draft=is_partial(request))
-
     if data.keys() != {"expected_day", "command_id"}:
-        return page(422, "Проверьте форму перехода.")
+        return simulation_response(request, draft, 422, "Проверьте форму перехода.")
     try:
         SimulationService(request.app.state.settings.database_path).advance(
             WORKSPACE, data["expected_day"], data["command_id"])
     except StaleVersion:
-        return page(409, "День уже закрыт или команда устарела. Проверьте дату.")
+        return simulation_response(request, draft, 409, "День уже закрыт или команда устарела. Проверьте дату.")
     except ValueError:
-        return page(422, "Не удалось закрыть день. Проверьте дату и календарь.")
-    if is_partial(request) or draft:
-        return page(200)
-    return RedirectResponse("/projects", status_code=303)
+        return simulation_response(request, draft, 422, "Не удалось закрыть день. Проверьте дату и календарь.")
+    return simulation_response(request, draft)
 
 
 @router.post("/simulation/events/{event_id}/resolve")
 def resolve_event(request: Request, event_id: str, data: FormData):
-    partial = is_partial(request)
     draft = {}
     if data.keys() == {"decision", *ProjectCreate.model_fields}:
         day, _, answer = data["decision"].partition(":")
         draft = {field: data[field] for field in ProjectCreate.model_fields}
         data = {"expected_day": day, "answer": answer}
-
-    def page(status, message=None):
-        return render(request, data=draft, status=status, day_error=message, preserve_draft=partial)
 
     try:
         if data.keys() != {"answer", "expected_day"}:
@@ -798,9 +806,7 @@ def resolve_event(request: Request, event_id: str, data: FormData):
         SimulationService(request.app.state.settings.database_path).resolve(
             identifier(event_id), data["answer"], data["expected_day"])
     except StaleVersion:
-        return page(409, "День или решение изменились. Проверьте события.")
+        return simulation_response(request, draft, 409, "День или решение изменились. Проверьте события.")
     except ValueError:
-        return page(422, "Проверьте выбранное действие.")
-    if partial or draft:
-        return page(200)
-    return RedirectResponse("/projects", status_code=303)
+        return simulation_response(request, draft, 422, "Проверьте выбранное действие.")
+    return simulation_response(request, draft)

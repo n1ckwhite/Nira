@@ -441,3 +441,16 @@ def save_requirement(db, pid, action, values, day, issue_ids):
                           VALUES (:pid,:number,:revision,:issue_id)""",
                        (dict(params, issue_id=i) for i in issue_ids))
     audit(db, pid, "requirement." + action, values)
+
+
+def workday_issues(db, workspace):
+    return [dict(row) for row in db.execute("""
+        SELECT p.key, i.project_id, i.number, i.title, i.priority, i.assignee, i.due_date,
+               s.name AS state, b.reason
+        FROM projects p JOIN issues i ON i.project_id=p.id
+        JOIN workflow_states s ON s.id=i.state_id
+        LEFT JOIN issue_blockers b ON b.issue_id=i.id AND b.resolved_date IS NULL
+        WHERE p.workspace_id=? AND s.category IN ('pending','active')
+          AND (i.assignee='user' OR i.due_date IS NOT NULL OR b.issue_id IS NOT NULL)
+        ORDER BY i.due_date IS NULL, i.due_date, p.id, i.rank
+    """, (workspace,))]

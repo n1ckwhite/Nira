@@ -51,14 +51,35 @@ def record_day(db, workspace, key, day, following, version, rules, snapshot):
                   WHERE id=?""", (following, version, workspace))
 
 
-def visible_events(db, workspace):
+def visible_events(db, workspace, *, recent=None):
     # The projects overview remains readable during upgrades from earlier schemas.
     if not db.execute("SELECT 1 FROM schema_migrations WHERE version=22").fetchone():
         return []
-    return [dict(row) for row in db.execute("""
+    rows = db.execute("""
         SELECT s.event_id,s.day,s.message,s.project_id,p.key,s.resolution,s.outcome,i.number
         FROM simulation_events s JOIN projects p ON p.id=s.project_id
         LEFT JOIN issues i ON i.id=s.issue_id
-        WHERE p.workspace_id=? AND s.visibility='visible'
+        JOIN workspaces w ON w.id=p.workspace_id
+        WHERE p.workspace_id=? AND s.visibility='visible' AND s.day<=w.virtual_date
         ORDER BY s.resolved_event IS NOT NULL,s.event_id DESC
-    """, (workspace,))]
+    """, (workspace,))
+    events = []
+    for row in rows:
+        if row["outcome"] and recent is not None:
+            if recent == 0:
+                break
+            recent -= 1
+        events.append(dict(row))
+    return events
+
+
+def recent_moves(db, workspace, day):
+    return [dict(row) for row in db.execute("""
+        SELECT e.virtual_date AS day,p.key,i.project_id,i.number,s.name AS state
+        FROM domain_events e JOIN issues i ON i.id=e.issue_id
+        JOIN projects p ON p.id=i.project_id
+        JOIN workflow_states s ON s.workflow_id=i.workflow_id AND s.code=json_extract(e.payload,'$.to')
+        WHERE e.workspace_id=? AND e.actor='simulation' AND e.event_type='issue.moved'
+          AND e.virtual_date<=?
+        ORDER BY e.id DESC LIMIT 5
+    """, (workspace, day))]

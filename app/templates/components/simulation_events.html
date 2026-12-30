@@ -1,6 +1,6 @@
-{% if events %}
+{% if events or moves %}
 <section>
-  <h2>События проектов</h2>
+  <h2>{{ heading|default('События проектов') }}</h2>
   {% set outcomes = {'accept': 'Принято', 'decline': 'Отклонено', 'ack': 'Отмечено',
                      'unblocked': 'Блокировка снята', 'cancelled': 'Задача отменена'} %}
   {% for event in events %}
@@ -8,7 +8,7 @@
       <p><time datetime="{{ event.day }}">{{ event.day }}</time> ·
         {% if event.number %}
           <a href="/projects/{{ event.project_id }}/issues/{{ event.number }}">{{ event.key }}-{{ event.number }}</a>
-        {% else %}{{ event.key }}{% endif %}
+        {% else %}<a href="/projects/{{ event.project_id }}">{{ event.key }}</a>{% endif %}
         {% if event.outcome in outcomes %}<span class="badge">{{ outcomes[event.outcome] }}</span>{% endif %}
       </p>
       <p id="event-{{ event.event_id }}">{{ event.message }}</p>
@@ -16,10 +16,10 @@
         {% if event.resolution == 'unblock' %}
           <a href="/projects/{{ event.project_id }}/issues/{{ event.number }}">Открыть задачу для снятия блокировки</a>
         {% else %}
-          {% set url = '/simulation/events/' ~ event.event_id ~ '/resolve' %}
+          {% set url = '/simulation/events/' ~ event.event_id ~ '/resolve' ~ ('?home=1' if page == 'home' else '') %}
           {% set answers = [('accept', 'Принять'), ('decline', 'Отклонить')]
                            if event.resolution == 'choice' else [('ack', 'Ознакомился')] %}
-          <form class="event-action" method="post" action="{{ url }}" hx-post="{{ url }}" hx-disabled-elt="find button"
+          <form class="event-action{% if page == 'projects' %} draft-fallback{% endif %}" method="post" action="{{ url }}" hx-post="{{ url }}" hx-disabled-elt="find button"
                 aria-labelledby="event-{{ event.event_id }}">
             <input type="hidden" name="csrf" value="{{ csrf }}">
             <input type="hidden" name="expected_day" value="{{ virtual_date }}">
@@ -27,15 +27,20 @@
               <button{% if not loop.first %} class="secondary"{% endif %} name="answer" value="{{ answer }}">{{ label }}</button>
             {% endfor %}
           </form>
-          <noscript>
+          {% if page == "projects" %}<noscript>
             {% for answer, label in answers %}
               <button{% if not loop.first %} class="secondary"{% endif %} aria-describedby="event-{{ event.event_id }}"
                       form="project-draft" formaction="{{ url }}" formnovalidate name="decision" value="{{ virtual_date }}:{{ answer }}">{{ label }}</button>
             {% endfor %}
-          </noscript>
+          </noscript>{% endif %}
         {% endif %}
       {% endif %}
     </article>
   {% endfor %}
+  {% for move in moves %}
+    <p>{{ move.day }} · <a href="/projects/{{ move.project_id }}/issues/{{ move.number }}">{{ move.key }}-{{ move.number }}</a> → {{ move.state }}</p>
+  {% endfor %}
 </section>
+{% elif page == 'home' %}
+<section><h2>Входящие</h2>Уведомлений пока нет.</section>
 {% endif %}

@@ -215,9 +215,21 @@ button:disabled { cursor: wait; opacity: .7; }
 }
 .calendar-editor h2:not(:first-child) { margin-top: var(--s4); }
 
-html:not(.js) .advance-day, html:not(.js) .event-action { display: none; }
+html:not(.js) .draft-fallback { display: none; }
 .advance-day { flex: none; padding: 0; border: 0; }
 @media (max-width: 480px) {
   header:has(.advance-day) { flex-wrap: wrap; padding-block: var(--s2); gap: var(--s2); }
   .advance-day { width: 100%; }
+}
+
+.home-totals, .home-stack { display: grid; gap: var(--s2); }
+.home-totals {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: var(--s2);
+}
+.home-totals strong { display: block; font-size: var(--title); }
+.home-stack { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.home-stack article + article { border-top: 1px solid var(--border); padding-top: var(--s3); }
+@media (max-width: 768px) {
+  .home-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

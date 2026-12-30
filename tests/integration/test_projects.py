@@ -2192,3 +2192,59 @@ async def test_project_events_and_date_share_snapshot(web, monkeypatch):
     assert "Добавить запрос" not in page
     refreshed = (await browser.get("/projects")).text
     assert 'name="expected_day" value="2032-05-04"' in refreshed and "Добавить запрос" in refreshed
+
+
+async def test_home_empty_and_three_days(web):
+    from app.modules.company.service import CompanyService
+    from app.modules.projects.schemas import IssueMove, WorkPlan
+    from app.modules.projects.service import IssueService
+
+    browser, token, settings = web
+    empty = await browser.get("/")
+    assert empty.status_code == 200 and 'href="/scenarios/saas"' in empty.text
+    assert "/simulation/advance" not in empty.text
+    await browser.post("/scenarios/saas", data=token | await preview_saas(browser))
+    path = settings.database_path
+    day = "2032-05-03"
+    CompanyService(path).schedule(1, day, 1, "meeting", dict(expected_version=5, minutes=60, start="09:00"))
+    issues = IssueService(path)
+    for n in (1, 2):
+        issues.plan_work(1, n, WorkPlan(expected_version=1, developer=1, reviewer=2, tester=3,
+                                        development=420, review=95, qa=104, context=100))
+        issues.move(1, n, IssueMove(target="todo", expected_version=2))
+    details = dict(expected_version=1, title="Проверить <план>", priority="High", description="", labels="",
+                   start_date=day, due_date=day, acceptance_criteria="", parent_id="", predecessors="", assignee="user")
+    assert (await browser.post("/projects/1/issues/3/details", data=token | details)).status_code == 303
+    issues.move(1, 3, IssueMove(target="block", reason="Ждём доступ", expected_version=2))
+    dependent = details | dict(expected_version=3, title="Проверить доставку", assignee="", predecessors="1",
+                               start_date="", due_date="")
+    assert (await browser.post("/projects/1/issues/2/details", data=token | dependent)).status_code == 303
+    page = (await browser.get("/")).text
+    assert "Ждём доступ" in page and "Проверить &lt;план&gt;" in page and "Сегодня" in page
+    assert "09:00" in page and "1380 мин" in page and "Добавить запрос" not in page
+    url = "/simulation/advance?home=1"
+    assert (await browser.post(url, data=dict(expected_day=day, command_id="a"))).status_code == 403
+    for i, following in enumerate(("2032-05-04", "2032-05-05", "2032-05-06")):
+        data = token | dict(expected_day=day, command_id=f"home-{i}")
+        response = await browser.post(url, data=data, headers=HX)
+        assert response.status_code == 200 and "<html" not in response.text
+        assert 'Рабочий день' in response.text and f'value="{following}"' in response.text
+        assert "Просрочено<strong>1</strong>" in response.text and "09:00" not in response.text
+        retry = await browser.post(url, data=data)
+        assert retry.status_code == 303 and retry.headers["location"] == "/"
+        if not i:
+            stale = await browser.post(url, data=data | dict(command_id="old"), headers=HX)
+            assert stale.status_code == 409 and "Рабочий день" in stale.text
+            decision = re.search('action="(/simulation/events/[0-9]+/resolve[?]home=1)"', response.text)[1]
+            answer = await browser.post(decision, data=token | dict(expected_day=following, answer="accept"), headers=HX)
+            assert "Принято" in answer.text and "Рабочий день" in answer.text
+        day = following
+    async with client(settings) as restarted:
+        page = (await restarted.get("/")).text
+        assert "2032-05-06" in page and "Ждём доступ" in page
+        assert page.count("Подготовить еженедельную сводку") == 1 and 'href="/projects/1/issues/4"' in page
+        assert "SAAS-1" in page and "Done" in page
+    with connect(path) as db:
+        assert db.execute("SELECT COUNT(*) FROM simulation_day_runs").fetchone() == (3,)
+        assert db.execute("SELECT issue_id, minutes, cost_kopecks FROM issue_work_logs ORDER BY day").fetchall() == [
+            (1, 420, 1260000), (1, 100, 266667), (1, 100, 316667)]

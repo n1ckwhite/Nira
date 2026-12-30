@@ -117,3 +117,13 @@ def next_overtime_day(db, workspace, after):
     return db.execute("""SELECT MIN(day) FROM capacity_entries
                          WHERE workspace_id=? AND day>? AND kind='overtime' AND minutes>0""",
                       (workspace, after)).fetchone()[0]
+
+
+def upcoming_meetings(db, workspace, day):
+    return [dict(row) for row in db.execute("""
+        SELECT c.project_id,p.key,c.day,c.start_minute,c.minutes,e.name
+        FROM capacity_entries c JOIN projects p ON p.id=c.project_id
+        JOIN employees e ON e.id=c.employee_id
+        WHERE c.workspace_id=? AND c.kind='meeting' AND c.day>=? AND e.active=1
+        ORDER BY c.day,c.start_minute,c.project_id,c.employee_id LIMIT 5
+    """, (workspace, day))]

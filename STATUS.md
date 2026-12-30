@@ -1,6 +1,11 @@
 # Development status — architecture kit v1.4
 
-## F4 in progress (2026-12-30, NIRA-029)
+## F4 complete (2026-12-30, NIRA-030)
+
+- Home at / shows assignments, blockers, deadlines, calendar capacity, meetings and persisted notifications. Decision and day actions share the Projects services. No schema change after 022.
+- Deterministic three-day HTTP fixture and shared resource tests passed offline. make check exit 0 (144 tests + repeated smoke). Chrome 1200px light and 390px dark checked. Astra and Python 3.10 unverified.
+
+### NIRA-029
 
 - Migration 022 and day rules v5 add deterministic scenario, random and decision events. New SaaS instances include a product decision. Existing templates stay unchanged. Home and notifications remain pending.
 - make check exit 0 (140 tests + repeated smoke). Chrome checked HTMX event decisions at 1200px light and 390px dark. Astra and Python 3.10 unverified.

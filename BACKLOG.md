@@ -35,7 +35,7 @@
 | NIRA-027 | F4 | DONE | Atomic day runner | NIRA-026 | Идемпотентность, stale day, rollback, restart и snapshot. |
 | NIRA-028 | F4 | DONE | Task execution и quality stages | NIRA-027 | Progress, dependencies, blockers, WIP, DoD и work logs. |
 | NIRA-029 | F4 | DONE | Event rules и consequences | NIRA-028 | Сценарные/случайные/decision events, seed, видимость и разрешение. |
-| NIRA-030 | F4 | TODO | Home и notifications | NIRA-029 | Рабочий день, реальные inbox events, поручения и блокеры; 3-day fixture. |
+| NIRA-030 | F4 | DONE | Home и notifications | NIRA-029 | Рабочий день, реальные inbox events, поручения и блокеры; 3-day fixture. |
 | NIRA-031 | F5 | TODO | Conversation persistence и Inbox | NIRA-030 | DM, участники, последовательность, read/unread, scope. |
 | NIRA-032 | F5 | TODO | Group meetings и action items | NIRA-031 | Agenda, duration, roster, transcript, minutes, capacity reserved once. |
 | NIRA-033 | F5 | TODO | Provider interface и fake LLM | NIRA-032 | Request states, bounded context, errors; offline deterministic fake. |

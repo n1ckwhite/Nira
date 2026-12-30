@@ -2,14 +2,7 @@
 {% from "components/form.html" import form, field with context %}
 {% block title %}Проекты{% endblock %}
 {% block day_action %}
-{% if virtual_date and projects %}
-<form class="advance-day" method="post" action="/simulation/advance" hx-post="/simulation/advance" hx-disabled-elt="find button">
-  <input type="hidden" name="csrf" value="{{ csrf }}">
-  <input type="hidden" name="expected_day" value="{{ virtual_date }}">
-  <input type="hidden" name="command_id" value="{{ advance_id }}">
-  <button title="Закрыть день для всех проектов и открыть следующий рабочий день">Следующий день</button>
-</form>
-{% endif %}
+{% include "components/advance_day.html" %}
 {% endblock %}
 {% block content %}
 {% if day_error %}<p role="alert">{{ day_error }}</p>{% endif %}

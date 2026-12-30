@@ -1,0 +1,9 @@
+{% if virtual_date and projects %}
+{% set url = '/simulation/advance?home=1' if page == 'home' else '/simulation/advance' %}
+<form class="advance-day{% if page == 'projects' %} draft-fallback{% endif %}" method="post" action="{{ url }}" hx-post="{{ url }}" hx-disabled-elt="find button">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="expected_day" value="{{ virtual_date }}">
+  <input type="hidden" name="command_id" value="{{ advance_id }}">
+  <button title="Закрыть день для всех проектов и открыть следующий рабочий день">Следующий день</button>
+</form>
+{% endif %}

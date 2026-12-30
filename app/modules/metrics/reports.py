@@ -29,6 +29,7 @@ def trend(days, fields):
     """Break lines at unknown values and retain isolated observations."""
     top = max((getattr(day, key) or 0 for day in days for key in fields), default=0) or 1
     series = []
+    first, second = fields
     for key in fields:
         points = []
         segments = []
@@ -40,7 +41,11 @@ def trend(days, fields):
             y = round(160 * (1 - value / top), 2)
             move = not i or getattr(days[i - 1], key) is None
             segments.append(f"{'M' if move else 'L'}{x},{y}")
-            points.append((x, y, day.day, value))
+            # Draw coincident points once, above both lines, using the actual SP label.
+            actual = getattr(day, first)
+            shared = actual == getattr(day, second)
+            if not shared or key == second:
+                points.append((x, y, day.day, shared, actual if shared else value))
         series.append((" ".join(segments), points))
     return top, series
 

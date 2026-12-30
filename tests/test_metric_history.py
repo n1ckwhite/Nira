@@ -390,11 +390,16 @@ async def test_reports_sprint_scope_and_methodology(client, path):
     active = await client.get(url)
     assert "Поиск" in active.text and "Velocity</dt><dd>—" in active.text
     assert "Burndown" in active.text and "Burnup" in active.text and "<svg" in active.text
+    assert "после старта спринта и последнего включения задачи в него" in active.text
+    assert active.text.count(f"{DAY} · Осталось / Идеальный остаток · 5 SP") == 1
+    assert f"{DAY} · Объём · 5 SP" in active.text
+    assert f"{DAY} · Принято · 0 SP" in active.text
     set_day(path, NEXT)
     finish(issues, 1, 3)
     sprints.close(1, sid, Versioned(expected_version=8))
     closed = await client.get(url + "&start=" + NEXT, headers={"HX-Request": "true"})
     assert "Velocity</dt><dd>5 SP" in closed.text and "<table" in closed.text
+    assert closed.text.count(f"{NEXT} · Объём / Принято · 5 SP") == 1
     assert f"<th scope=\"row\">{DAY}" not in closed.text
     assert "Velocity</dt><dd>—" in (await client.get(url + "&end=" + DAY)).text
 

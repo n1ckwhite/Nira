@@ -24,9 +24,10 @@
       {% set series_label = labels[loop.index0] %}
       <g class="{{ 'info' if loop.first else 'success' }}">
         <path d="{{ path }}" fill="none" stroke="currentColor" stroke-width="2.5"{% if loop.last %} stroke-dasharray="6 4"{% endif %}/>
-        {% for x,y,day,n in points %}
-        <circle cx="{{ x }}" cy="{{ y }}" r="{{ 3 if days|length < 60 else 1.5 }}" fill="currentColor">
-          <title>{{ day }} · {{ series_label }} · {{ value(n) }} SP</title>
+        {% for x,y,day,shared,n in points %}
+        <circle cx="{{ x }}" cy="{{ y }}" r="{{ 3 if days|length < 60 else 1.5 }}" fill="currentColor"
+                {% if shared %}stroke="var(--info)" stroke-width="{{ 2 if days|length < 60 else 1 }}"{% endif %}>
+          <title>{{ day }} · {{ labels|join(' / ') if shared else series_label }} · {{ value(n) }} SP</title>
         </circle>
         {% endfor %}
       </g>
@@ -91,7 +92,7 @@
   {% endif %}
   <section class="sprint">
     <h2>Словарь и формулы · v{{ sprint.definition_version }}</h2>
-    {{ definition('Velocity', 'Сумма SP, зачтённых при закрытии за впервые принятые задачи без дочерних, оставшиеся в Done. Повторная приёмка не даёт нового зачёта.') }}
+    {{ definition('Velocity', 'Сумма SP на момент закрытия по оценённым задачам без дочерних, оставшимся в Done. Первая приёмка должна произойти после старта спринта и последнего включения задачи в него. Повторная приёмка не даёт нового зачёта.') }}
     {{ definition('Burnup', 'Объём — сумма SP задач без дочерних, кроме эпиков. Принято — SP таких задач в Done. Отмена не исключает задачу из состава.') }}
     {{ definition('Burndown', 'Остаток — сумма SP ожидающих и активных задач без дочерних, кроме эпиков. Идеальная линия убывает от объёма на старте до нуля к плановому концу.') }}
   </section>

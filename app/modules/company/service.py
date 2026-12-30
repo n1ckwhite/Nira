@@ -92,9 +92,17 @@ class CompanyService:
                 if not person:
                     raise InvalidMembership("Сотрудник не найден в компании.")
                 self._validate(person, pid, action)
-                if action == "leave" and repo.has_reservations(
-                        db, projects.WORKSPACE, pid, command.employee_id, projects.virtual_date(db)):
-                    raise InvalidMembership("Сначала снимите распределение и встречи проекта с текущего дня.")
+                if action == "leave":
+                    today = projects.virtual_date(db)
+                    if repo.has_reservations(db, projects.WORKSPACE, pid, command.employee_id, today):
+                        raise InvalidMembership("Сначала снимите распределение и встречи проекта с текущего дня.")
+                    if len(person["projects"]) == 1:
+                        pending = repo.pending_commitment(db, projects.WORKSPACE, command.employee_id, today)
+                        if pending:
+                            day, kind = pending
+                            raise InvalidMembership(
+                                f"Перед выходом из последнего проекта отмените запись «{KINDS[kind]}» за {day}."
+                            )
             if isinstance(command, Profile):
                 values["employee_id"] = repo.save_profile(db, projects.WORKSPACE, values)
             result = dict(values, version=company["version"] + 1)

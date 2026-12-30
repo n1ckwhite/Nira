@@ -1887,3 +1887,51 @@ async def test_calendar_company_change_checks_other_teams_and_rollback(web):
         assert not db.execute("SELECT * FROM calendar_days").fetchall()
         assert db.execute("SELECT version FROM companies").fetchone() == (6,)
         assert not db.execute("SELECT * FROM domain_events WHERE event_type='calendar.workday'").fetchall()
+
+
+@pytest.mark.parametrize("kind", ["other", "overtime"])
+async def test_calendar_last_membership(web, kind):
+    browser, token, settings = web
+    await calendar_setup(browser, token, settings)
+    path = "/calendar/" + kind + "?day=2032-05-04&employee=1"
+    form = token | dict(expected_version=4, minutes=60)
+    assert (await browser.post("/projects/1" + path, data=form)).status_code == 303
+    leave = token | dict(employee_id=1, expected_version=5)
+    assert (await browser.post("/projects/1/team/leave", data=leave)).status_code == 303
+    url = "/projects/2/team/leave"
+    result = await browser.post(url, data=leave | dict(expected_version=6))
+    assert result.status_code == 422 and "2032-05-04" in result.text
+    cancel = token | dict(expected_version=6, minutes=0)
+    assert (await browser.post("/projects/2" + path, data=cancel)).status_code == 303
+    assert (await browser.post(url, data=leave | dict(expected_version=7))).status_code == 303
+    holiday = "/projects/2/calendar/workday?day=2032-05-04"
+    assert (await browser.post(holiday, data=cancel | dict(expected_version=8))).status_code == 303
+
+
+async def test_calendar_combined_deficit(web):
+    browser, token, settings = web
+    await calendar_setup(browser, token, settings)
+    path = "/projects/1/calendar/{}?day=2032-05-03&employee=1"
+    for version, kind in enumerate(("other", "allocation"), 4):
+        form = token | dict(expected_version=version, minutes=240)
+        assert (await browser.post(path.format(kind), data=form)).status_code == 303
+    form = token | dict(expected_version=6, minutes=360)
+    result = await browser.post(path.format("vacation"), data=form)
+    assert result.status_code == 422 and "Перегрузка на 360 мин" in result.text
+
+
+@pytest.mark.parametrize("kind,extra,headers", [
+    ("meeting", {"start": "12:45"}, HX),
+    ("vacation", {"until": "2032-05-06"}, {}),
+])
+async def test_calendar_conflict_draft(web, kind, extra, headers):
+    browser, token, settings = web
+    await calendar_setup(browser, token, settings)
+    url = f"/projects/1/calendar/{kind}?day=2032-05-03&employee=1"
+    form = token | dict(expected_version=3, minutes=75) | extra
+    result = await browser.post(url, data=form, headers=headers)
+    assert result.status_code == 409
+    draft = result.text.split("<details open>")[-1].split("</details>")[0]
+    assert f"/calendar/{kind}?" in draft and 'name="expected_version" value="4"' in draft
+    assert 'value="75"' in draft and f'value="{next(iter(extra.values()))}"' in draft
+    assert (await browser.post(url, data=form | dict(expected_version=4))).status_code == 303

@@ -662,8 +662,9 @@ def calendar_page(request, pid, day, view, employee, event, status=200, error=No
     person = next((p for p in people if p["id"] == employee), None)
     if employee is not None and not person and status == 200:
         raise NotFound
-    if employee is not None and not person:
+    if employee is not None and not person and kind != "workday":
         values = None
+        kind = None
     context.update(partial=is_partial(request), page="calendar", event=event, csrf=request.app.state.csrf,
                    current=person or next(iter(people), None), error=error, operation=kind,
                    values=values or {}, errors={})
@@ -688,7 +689,9 @@ def calendar_change(request: Request, project_id: str, kind: str, data: FormData
     try:
         service.schedule(pid, day, eid, kind, data)
     except StaleVersion:
-        return calendar_page(request, pid, day, view, eid, event, 409, "Компания изменилась. Проверьте расписание.")
+        data.pop("expected_version", None)
+        return calendar_page(request, pid, day, view, eid, event, 409,
+                             "Компания изменилась. Проверьте расписание перед повторным сохранением.", kind, data)
     except (CapacityError, ValidationError) as exc:
         error = str(exc) if isinstance(exc, CapacityError) else "Проверьте минуты, время, дату и версию формы."
         return calendar_page(request, pid, day, view, eid, event, 422, error, kind, data)

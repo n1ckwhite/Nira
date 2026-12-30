@@ -3,7 +3,7 @@
 ## F4 in progress (2026-12-30, NIRA-025)
 
 - Migration 018 adds shared calendar exceptions, absences, meetings, other commitments, approved overtime and project allocations in minutes. Team shows current capacity. Gantt uses company workdays and keeps baseline dates.
-- Targeted pytest exit 0 (21). make check exit 0 (94 tests + repeated smoke). Temporary upgrade from 017, restore, rollback, restart and cross-project limits passed. Chrome checked calendar, team and Gantt in light desktop and dark 390px views. Astra and Python 3.10 unverified.
+- Targeted pytest exit 0 (26). make check exit 0 (99 tests + repeated smoke). Temporary upgrade from 017, restore, rollback, restart and cross-project limits passed. Chrome checked calendar, team and Gantt in light desktop and dark 390px views. Astra and Python 3.10 unverified.
 
 ### NIRA-024
 

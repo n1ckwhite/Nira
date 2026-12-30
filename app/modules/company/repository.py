@@ -80,6 +80,13 @@ def has_reservations(db, workspace, pid, eid, today):
                          AND project_id=? AND day>=? LIMIT 1""", (workspace, eid, pid, today)).fetchone()
 
 
+def pending_commitment(db, workspace, eid, today):
+    return db.execute("""SELECT day,kind FROM capacity_entries
+                         WHERE workspace_id=? AND employee_id=? AND day>=?
+                         AND kind IN ('other','overtime') ORDER BY day,kind LIMIT 1""",
+                      (workspace, eid, today)).fetchone()
+
+
 def set_workday(db, workspace, day, minutes):
     db.execute("""INSERT INTO calendar_days(workspace_id,day,minutes) VALUES (?,?,?)
                   ON CONFLICT(workspace_id,day) DO UPDATE SET minutes=excluded.minutes""",

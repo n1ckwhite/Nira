@@ -33,10 +33,11 @@ def capacity(workday, entries):
     absence = totals["vacation"] + totals["sick"]
     if workday + totals["overtime"] > 1440 or absence > 1440:
         raise CapacityError("В сутках не более 1440 минут.")
-    regular = workday - absence - totals["meeting"] - totals["other"]
+    regular = max(0, workday - absence) - totals["meeting"] - totals["other"]
     available = max(0, regular) + totals["overtime"]
     free = available - totals["allocation"]
-    deficit = max(-free, totals["meeting"] + totals["other"] - max(0, workday - absence))
+    # Overtime can cover allocations, but cannot cover excess regular commitments.
+    deficit = max(0, -regular) + max(0, -free)
     if deficit > 0:
         raise CapacityError(f"Перегрузка на {deficit} мин. Сократите распределение или занятость.")
     return dict(totals, workday=workday, available=available, free=free)

@@ -14,6 +14,7 @@ from app.modules.projects.service import NotFound, StaleVersion, create_issue, c
 
 from . import repository as repo
 from .day import Advance, DayResult, next_workday
+from .execution import execute
 from .scenarios import parse_scenario
 
 SAAS = Path(__file__).resolve().parents[3] / "scenarios" / "saas.json"
@@ -109,8 +110,9 @@ class SimulationService:
             following = next_workday(command.expected_day, overrides, overtime_day)
             minutes = overrides.get(expected_day, default_minutes(command.expected_day))
             available = daily_capacity(db, workspace_id, expected_day, minutes)
+            execute(db, workspace_id, expected_day, available)
             snapshot = dict(day=expected_day, workday=minutes, capacity=available,
                             projects=repo.project_snapshot(db, workspace_id))
             repo.record_day(db, workspace_id, command_id, expected_day, following,
-                            state["state_version"] + 1, rules=2, snapshot=snapshot)
+                            state["state_version"] + 1, rules=3, snapshot=snapshot)
             return DayResult(**repo.previous_run(db, workspace_id, command_id))

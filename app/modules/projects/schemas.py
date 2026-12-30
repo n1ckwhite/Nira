@@ -291,3 +291,13 @@ class RequirementTarget(Versioned):
 
 class RequirementRevision(RequirementDraft, RequirementTarget):
     pass
+
+
+class WorkPlan(Versioned):
+    developer: int = Field(gt=0, le=2**63 - 1)
+    reviewer: int = Field(gt=0, le=2**63 - 1)
+    tester: int = Field(gt=0, le=2**63 - 1)
+    development: int = Field(gt=0, le=2**63 - 1)
+    review: int = Field(gt=0, le=2**63 - 1)
+    qa: int = Field(gt=0, le=2**63 - 1)
+    context: int = Field(ge=70, le=100, default=100)

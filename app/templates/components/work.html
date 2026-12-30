@@ -1,0 +1,41 @@
+{% set work = issue.work %}
+{% if issue.type != 'Epic' and (work.team or work.stages or errors.work) %}
+<details{% if errors.work or work.stages %} open{% endif %}>
+  <summary>Работа команды</summary>
+  {% if errors.work %}<p role="alert">{{ errors.work }}</p>{% endif %}
+  {% if issue.assignee %}
+  <p>Для работы команды снимите назначение «Я» в деталях задачи.</p>
+  {% elif issue.category not in ('done','cancelled') and (work.stages or issue.code not in ('code_review','qa')) %}
+  {% set url = '/projects/' ~ project.id ~ '/issues/' ~ issue.number ~ '/work' ~ suffix|default('') %}
+  {% set draft = values if errors.work else {} %}
+  <form method="post" action="{{ url }}" hx-post="{{ url }}" hx-disabled-elt="find button">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="expected_version" value="{{ issue.version }}">
+    <p>Переведите задачу в To Do. При закрытии дня команда выполняет один этап. Выберите для ревью другого сотрудника.</p>
+    {% for code, (who, estimate, label, roles) in work.fields.items() %}
+    {% set stage = work.stages.get(code, {}) %}
+    <div class="columns">
+      <label>{{ label }}
+        <select name="{{ who }}" required>
+          <option value="">Выберите сотрудника</option>
+          {% for person in work.team if person.role in roles %}
+          <option value="{{ person.id }}"{% if draft.get(who, stage.employee_id)|string == person.id|string %} selected{% endif %}>{{ person.name }} · {{ person.role }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Оценка, мин{% if stage %} · осталось {{ stage.remaining }}{% endif %}
+        <input type="number" min="1" name="{{ estimate }}" value="{{ draft.get(estimate, stage.effort) }}" required{% if stage and stage.remaining != stage.effort %} readonly{% endif %}>
+      </label>
+    </div>
+    {% endfor %}
+    <label>Коэффициент контекста, % (70–100)
+      <input type="number" name="context" min="70" max="100" required value="{{ draft.get('context', work.stages.in_progress.context if work.stages else 100) }}">
+    </label>
+    <button class="primary">Сохранить план работ</button>
+  </form>
+  {% endif %}
+  {% for log in work.logs %}
+  <p>{{ log.day }} · {{ work.fields[log.stage][2] }} · {{ log.name }} · {{ log.minutes }} мин · {{ log.cost_kopecks // 100 }},{{ '%02d'|format(log.cost_kopecks % 100) }} ₽</p>
+  {% endfor %}
+</details>
+{% endif %}

@@ -111,13 +111,15 @@ def test_day_upgrade_and_restore(tmp_path):
     seed(path)
     before = set(tmp_path.glob("*.bak"))
     migrate(path)
-    backup, = set(tmp_path.glob("*.bak")) - before
-    with connect(backup) as source, connect(tmp_path / "restore.db") as restored:
-        source.backup(restored)
-        assert restored.execute("SELECT MAX(version) FROM schema_migrations").fetchone() == (19,)
-        assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
-        assert not restored.execute("PRAGMA foreign_key_check").fetchall()
-        assert restored.execute("SELECT seed FROM scenario_instances").fetchone() == (26001,)
+    versions = []
+    for backup in set(tmp_path.glob("*.bak")) - before:
+        with connect(backup) as source, connect(tmp_path / "restore.db") as restored:
+            source.backup(restored)
+            versions.append(restored.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0])
+            assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+            assert not restored.execute("PRAGMA foreign_key_check").fetchall()
+            assert restored.execute("SELECT seed FROM scenario_instances").fetchone() == (26001,)
+    assert sorted(versions) == [19, 20]
     assert SimulationService(path).advance(1, DAY, "upgrade").to_day == "2032-05-04"
 
 
@@ -159,7 +161,7 @@ def test_day_overtime_opens_nonworking_date_without_changing_regular_hours(path)
     company.schedule(1, "2032-05-09", 2, "overtime", dict(expected_version=8, minutes=0))
     advance = SimulationService(path).advance
     friday = advance(1, "2032-05-07", "fri")
-    assert friday.to_day == saturday and friday.rules_version == 2
+    assert friday.to_day == saturday and friday.rules_version == 3
     result = advance(1, saturday, "sat")
     assert result.to_day == "2032-05-10"
     with connect(path) as db:
@@ -177,3 +179,112 @@ def test_day_overtime_on_company_holiday(path):
     company.schedule(1, holiday, None, "workday", dict(expected_version=5, minutes=0))
     company.schedule(1, holiday, 2, "overtime", dict(expected_version=6, minutes=60))
     assert SimulationService(path).advance(1, DAY, "mon").to_day == holiday
+
+
+def plan(path, number=1, pid=1, minutes=450):
+    from app.modules.projects.schemas import IssueMove, WorkPlan
+    from app.modules.projects.service import IssueService
+
+    service = IssueService(path)
+    service.plan_work(pid, number, WorkPlan(expected_version=1, developer=1, reviewer=2, tester=3,
+                                           development=minutes, review=95, qa=104, context=100))
+    service.move(pid, number, IssueMove(target="todo", expected_version=2))
+
+
+def test_execution_stages_capacity_retry_rework(path):
+    from app.modules.projects.schemas import IssueMove
+    from app.modules.projects.service import IssueService
+
+    plan(path)
+    CompanyService(path).schedule(1, DAY, 1, "meeting", dict(expected_version=5, minutes=60, start="09:00"))
+    day = DAY
+    for index, code in enumerate(["in_progress", "code_review", "qa", "done"]):
+        result = SimulationService(path).advance(1, day, str(index))
+        assert SimulationService(path).advance(1, day, str(index)) == result
+        day = result.to_day
+        issue = ProjectService(path).detail(1, 1)["issues"][0]
+        assert issue["code"] == code
+    with connect(path) as db:
+        assert db.execute("""SELECT employee_id,minutes,progress,cost_kopecks FROM issue_work_logs
+                             ORDER BY day""").fetchall() == [
+            (1, 420, 420, 1260000), (1, 30, 30, 90000), (2, 100, 95, 266667), (3, 100, 104, 316667)]
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+    IssueService(path).move(1, 1, IssueMove(target="in_progress", expected_version=issue["version"]))
+    SimulationService(path).advance(1, day, "rework")
+    with connect(path) as db:
+        assert db.execute("SELECT minutes FROM issue_work_logs WHERE day=?", (day,)).fetchone() == (450,)
+
+
+def test_execution_dependency_blocker_wip_and_rollback(path):
+    from app.modules.projects.schemas import IssueMove
+    from app.modules.projects.service import IssueService
+
+    plan(path, minutes=30)
+    plan(path, 2, minutes=50)
+    plan(path, 3, minutes=20)
+    service = IssueService(path)
+    service.move(1, 3, IssueMove(target="block", reason="Нет доступа", expected_version=3))
+    with connect(path) as db:
+        db.execute("INSERT INTO issue_dependencies(project_id,successor_id,predecessor_id,lag) VALUES (1,2,1,1)")
+        db.execute("UPDATE workflow_states SET wip_limit=1 WHERE code='in_progress'")
+        db.execute("""CREATE TRIGGER fail_day BEFORE UPDATE OF virtual_date ON workspaces
+                      BEGIN SELECT RAISE(ABORT, 'day failed'); END""")
+        advance = SimulationService(path).advance
+        with pytest.raises(sqlite3.IntegrityError):
+            advance(1, DAY, "retry")
+        assert not db.execute("SELECT * FROM issue_work_logs").fetchall()
+        assert not db.execute("SELECT * FROM issue_stages WHERE remaining!=effort").fetchall()
+        assert db.execute("SELECT version FROM issues WHERE id=1").fetchone() == (3,)
+        db.execute("DROP TRIGGER fail_day")
+        day = DAY
+        for i in range(5):
+            day = advance(1, day, str(i)).to_day
+        assert db.execute("SELECT issue_id FROM issue_work_logs ORDER BY day").fetchall() == [(1,)]*3 + [(2,)]
+
+
+def test_execution_shared_employee_reservations_and_dod(path):
+    from app.modules.projects.schemas import IssueCreate, IssueMove, ScrumRules
+    from app.modules.projects.service import IssueService, ScrumService
+
+    plan(path, minutes=600)
+    pid = ProjectService(path).create(ProjectCreate(key="PM", name="План", methodology="Scrum")).id
+    company = CompanyService(path)
+    for eid in (1, 2, 3):
+        company.apply(pid, "join", dict(expected_version=4+eid, employee_id=eid))
+    company.schedule(pid, DAY, 1, "allocation", dict(expected_version=8, minutes=100))
+    service = IssueService(path)
+    service.create(pid, IssueCreate(title="Заказ", type="Task", priority="Low"))
+    plan(path, pid=pid, minutes=100)
+    ScrumService(path).configure(pid, ScrumRules(expected_version=1, product_goal="Цель", dod="Приёмка"))
+    day = DAY
+    for i in range(4):
+        day = SimulationService(path).advance(1, day, str(i)).to_day
+    with connect(path) as db:
+        assert db.execute("SELECT issue_id,minutes FROM issue_work_logs WHERE day=? ORDER BY issue_id",
+                          (DAY,)).fetchall() == [(1, 380), (4, 100)]
+        assert db.execute("SELECT count(*) FROM issue_work_logs WHERE issue_id=4").fetchone() == (3,)
+    issue = ProjectService(path).detail(pid, 1)["issues"][0]
+    assert issue["code"] == "qa" and issue["work"]["stages"]["qa"]["remaining"] == 0
+    service.move(pid, 1, IssueMove(target="done", accepted=2, expected_version=issue["version"]))
+
+
+def test_execution_full_review_lane_waits_without_extra_charges(path):
+    from app.modules.projects.schemas import IssueMove
+    from app.modules.projects.service import IssueService
+
+    plan(path, minutes=60)
+    plan(path, 2, minutes=60)
+    with connect(path) as db:
+        db.execute("UPDATE workflow_states SET wip_limit=1 WHERE code='code_review'")
+    advance = SimulationService(path).advance
+    day = advance(1, DAY, "start").to_day
+    project = ProjectService(path)
+    issue = project.detail(1, 1)["issues"][0]
+    assert issue["code"] == "code_review"
+    IssueService(path).move(1, 1, IssueMove(target="block", reason="Ждём", expected_version=issue["version"]))
+    day = advance(1, day, "full").to_day
+    assert project.detail(1, 2)["issues"][0]["code"] == "in_progress"
+    IssueService(path).move(1, 1, IssueMove(target="unblock", expected_version=issue["version"]+1))
+    advance(1, day, "released")
+    second = project.detail(1, 2)["issues"][0]
+    assert second["code"] == "code_review" and len(second["work"]["logs"]) == 1

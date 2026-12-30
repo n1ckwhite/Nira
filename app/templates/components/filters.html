@@ -20,6 +20,7 @@
   </select></label>
   <label>Исполнитель<select name="assignee"><option value="">Все</option>
     <option value="user"{% if filters.assignee == 'user' %} selected{% endif %}>Я</option>
+    <option value="team"{% if filters.assignee == 'team' %} selected{% endif %}>Команда</option>
     <option value="unassigned"{% if filters.assignee == 'unassigned' %} selected{% endif %}>Не назначен</option>
   </select></label>
   <label>Эпик<select name="epic"><option value="">Все</option>{{ epic_options(filters.epic) }}</select></label>

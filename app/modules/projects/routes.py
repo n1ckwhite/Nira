@@ -19,7 +19,7 @@ from .repository import WORKSPACE
 from .schemas import (
     BacklogEdit, BoardMove, CARDS, IssueComment, IssueCreate, IssueDetails, IssueMove,
     IssueType, Methodology, PokerCard, Priority, ProjectCreate, RequirementKind, ScrumRules, ServiceClass, SprintMember,
-    SprintPlan, Versioned, WipLimit,
+    SprintPlan, Versioned, WipLimit, WorkPlan,
 )
 from .service import (
     CommentConflict, DuplicateKey, InvalidMove, IssueService, MissingConfirmation, NotFound, PhaseService, ProjectService, PullConflict, RequirementService,
@@ -206,7 +206,7 @@ def render_list(request: Request, pid: int, page: str, edit=None, error="", stat
         if query in f"{context['project']['key']}-{row['number']} {row['title']}".casefold()
         and all(row[key] == filters[key] for key in ("type", "priority") if key in filters)
         and ("status" not in filters or row["code"] == filters["status"])
-        and ("assignee" not in filters or (row["assignee"] or "unassigned") == filters["assignee"])
+        and ("assignee" not in filters or row["assignment"] == filters["assignee"])
         and ("epic" not in filters or str(row["epic_id"]) == filters["epic"])
         and (filters.get("blocked") != "1" or row["reason"])
     ]
@@ -285,6 +285,22 @@ def board_limit(request: Request, project_id: str, code: str, data: FormData):
     except StaleVersion:
         return render_list(request, pid, "board", error="Настройки изменились. Проверьте лимиты.", status=409)
     return refreshed(request, pid, "board", focus=code)
+
+
+@router.post("/projects/{project_id}/issues/{number}/work")
+def plan_work(request: Request, project_id: str, number: str, data: FormData):
+    pid, num = identifier(project_id), identifier(number)
+    try:
+        command = WorkPlan.model_validate(data)
+        IssueService(request.app.state.settings.database_path).plan_work(pid, num, command)
+    except (ValidationError, InvalidMove):
+        return render(request, pid, num, data=data, status=422, errors={
+            "work": "Проверьте минуты и роли. Разработчик и ревьюер должны быть разными участниками проекта. "
+                    "Оценка начатого этапа фиксирована."})
+    except StaleVersion:
+        return render(request, pid, num, errors={"work": "Задача изменилась. Показаны актуальные данные."},
+                      status=409)
+    return created(request, pid, num)
 
 
 @router.post("/projects/{project_id}/issues/{number}/details")

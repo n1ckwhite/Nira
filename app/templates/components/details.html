@@ -7,10 +7,12 @@
   <input type="hidden" name="expected_version" value="{{ issue.version }}">
   <label>Название<input name="title" value="{{ fields.title }}" maxlength="200" required></label>
   <label>Исполнитель
+    {% if issue.work.stages %}Команда · см. план работ{% else %}
     <select name="assignee">
       <option value="">Не назначен</option>
       <option value="user"{% if fields.assignee == 'user' %} selected{% endif %}>Я</option>
     </select>
+    {% endif %}
   </label>
   {% if flow %}
   <label>Класс сервиса

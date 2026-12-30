@@ -29,7 +29,7 @@
       <td><span class="badge">{{ i.state }}</span>{% if i.reason %} Заблокировано{% endif %}</td>
       <td>{{ i.priority }}</td><td>{{ i.sp if i.sp is not none else '—' }}</td>
       <td>{{ i.planned_minutes|duration or '—' }}</td>
-      <td>{{ 'Я' if i.assignee else 'Не назначен' }}</td>
+      <td>{{ 'Я' if i.assignee else i.worker or 'Не назначен' }}</td>
       <td><a href="{{ url }}{{ '&' if query else '?' }}edit={{ i.number }}" aria-label="Изменить {{ key }}">Изменить</a></td>
     </tr>
     {% if edit == i.number %}

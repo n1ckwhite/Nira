@@ -65,7 +65,7 @@
       </form>
       {% endif %}
       {% endif %}
-      <p>Исполнитель · {{ 'Я' if issue.assignee else 'Не назначен' }}</p>
+      <p>Исполнитель · {{ 'Я' if issue.assignee else issue.worker or 'Не назначен' }}</p>
       <p>SP {{ issue.sp if issue.sp is not none else '—' }} · План {{ issue.planned_minutes|duration or '—' }}</p>
       {% if issue.reason %}<p class="board-warning">Заблокировано · {{ issue.reason }}</p>{% endif %}
       <details>

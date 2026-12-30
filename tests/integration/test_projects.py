@@ -1323,6 +1323,7 @@ async def test_cpm_upgrade_and_shared_issue_dependencies(tmp_path):
             source.backup(restored)
             assert restored.execute("SELECT * FROM issue_dependencies").fetchall() == [(1, 2, 1)]
             assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        migrate(path)  # Exercise current issue forms on the current schema.
         url = "/projects/1/cpm"
         page = await browser.get(url)
         assert "PM-1 → PM-2 · FS +0" in page.text and "Срок плана" not in page.text
@@ -2082,3 +2083,29 @@ async def test_day_native_project_draft(web):
     with connect(settings.database_path) as db:
         assert db.execute("SELECT COUNT(*) FROM projects").fetchone() == (1,)
         assert db.execute("SELECT COUNT(*) FROM simulation_day_runs").fetchone() == (1,)
+
+
+async def test_work_plan_form_roles_conflicts_and_day(web):
+    from app.modules.simulation.service import ScenarioService, SimulationService
+
+    browser, token, settings = web
+    scenario = ScenarioService(settings.database_path)
+    scenario.instantiate({"preview": scenario.preview()["preview"]})
+    issue = "/projects/1/issues/1"
+    form = token | dict(expected_version=1, developer=1, reviewer=2, tester=3,
+                        development=120, review=40, qa=30, context=80)
+    for invalid in [dict(developer=3), dict(reviewer=1), dict(tester=4), dict(context=69), dict(qa=0)]:
+        response = await browser.post(issue + "/work", data=form | invalid, headers=HX)
+        assert response.status_code == 422 and "Проверьте минуты" in response.text
+    with connect(settings.database_path) as db:
+        assert not db.execute("SELECT * FROM issue_stages").fetchall()
+    assert (await browser.post(issue + "/work", data=form)).status_code == 303
+    assert (await browser.post(issue + "/work", data=form, headers=HX)).status_code == 409
+    assert (await browser.post(issue + "/move", data=token | dict(expected_version=2, target="todo"))).status_code == 303
+    SimulationService(settings.database_path).advance(1, "2032-05-03", "day")
+    page = await browser.get(issue)
+    assert "150 мин · 4500,00 ₽" in page.text and "Code Review" in page.text
+    board = await browser.get("/projects/1/board?assignee=team")
+    assert "Исполнитель · Мир" in board.text
+    backlog = await browser.get("/projects/1/backlog?assignee=unassigned")
+    assert "Выбрать получателя уведомлений" not in backlog.text

@@ -6,8 +6,9 @@ from sqlite3 import Row
 from app.db.connection import connect
 from app.db.uow import unit_of_work
 
-from . import repository as repo
+from . import repository as repo, work
 from .schemas import (
+    WorkPlan,
     RequirementDraft, RequirementRevision, RequirementTarget, SmartGoal,
     BacklogEdit, BoardMove, IssueComment, IssueCreate, IssueDetails, IssueMove, PokerCard,
     PhaseChange, PhaseDraft, PhaseGate, PhaseTarget, ProjectCreate, ScrumRules, SprintMember, SprintPlan, Versioned, WipLimit,
@@ -139,6 +140,7 @@ class ProjectService:
                 raise NotFound
             if number is not None:
                 issue = issues[0]
+                issue["work"] = work.details(db, issue)
                 issue["moves"] = available_moves(issue, repo.transitions(db, issue["state_id"]))
                 issue["predecessors"] = repo.predecessors(db, issue)
                 issue["related"] = repo.related_issues(db, issue)
@@ -150,6 +152,7 @@ class ProjectService:
                 result["rules"] = repo.scrum_rules(db, project_id)
             result["flow"] = projects[0]["methodology"] in FLOW_METHODS
             if listing:
+                work.show_assignees(db, project_id, issues)
                 result["projects"] = repo.projects(db)
             if listing or board:
                 result["lanes"] = repo.lanes(db, project_id)
@@ -226,6 +229,8 @@ class IssueService:
                 head = next_pull(repo.issues(db, project_id))
                 if head and head["id"] != issue["id"]:
                     raise PullConflict(f"{issue['project_key']}-{head['number']}")
+            if data.target == "in_progress" and issue["code"] in ("code_review", "qa", "done"):
+                db.execute("UPDATE issue_stages SET remaining=effort WHERE issue_id=?", (issue["id"],))
             if data.target == "done":
                 confirm(repo.scrum_rules(db, project_id), "dod", data.accepted)
             day = repo.virtual_date(db)
@@ -271,6 +276,17 @@ class IssueService:
             repo.insert_comment(db, event, data.command_id, data.message)
             return event
 
+    def plan_work(self, project_id: int, number: int, data: WorkPlan):
+        with unit_of_work(self.path) as db:
+            db.row_factory = Row
+            rows = repo.issues(db, project_id, number)
+            if not rows:
+                raise NotFound
+            if rows[0]["version"] != data.expected_version:
+                raise StaleVersion
+            if not work.save(db, rows[0], data):
+                raise InvalidMove
+
     def edit_details(self, project_id: int, number: int, data: IssueDetails) -> None:
         with unit_of_work(self.path) as db:
             db.row_factory = Row
@@ -281,6 +297,8 @@ class IssueService:
             if issue["version"] != data.expected_version:
                 raise StaleVersion
             if "service_class" in data.model_fields_set and issue["methodology"] not in FLOW_METHODS:
+                raise InvalidMove
+            if data.assignee and work.stages(db, issue["id"]):
                 raise InvalidMove
             if data.start_date and data.due_date and data.start_date > data.due_date:
                 raise InvalidMove

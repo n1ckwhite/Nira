@@ -14,13 +14,18 @@
 {% if errors.move %}<p role="alert">{{ errors.move }}</p>{% endif %}
 {% set action = '/projects/' ~ project.id ~ '/issues/' ~ issue.number ~ '/move' ~ suffix|default('') %}
 {% include "components/moves.html" %}
+{% include "components/work.html" %}
 {% include "components/details.html" %}
 {% include "components/comments.html" %}
 <section>
   <h2>История изменений</h2>
   {% for change in issue.history %}
   <p><time datetime="{{ change.virtual_date }}">{{ change.virtual_date }}</time> · №{{ change.sequence }} ·
-    {% if change.event_type == 'issue.refined' %}
+    {% if change.event_type == 'issue.work_planned' %}
+      Сохранён план работ
+    {% elif change.event_type == 'issue.work_logged' %}
+      Учтена работа команды · {{ change.new_status }}
+    {% elif change.event_type == 'issue.refined' %}
       {% set labels = {'service_class': 'Класс сервиса', 'sprint_id': 'Спринт', 'rank': 'Позиция', 'priority': 'Приоритет', 'sp': 'SP', 'epic_id': 'ID эпика', 'planned_minutes': 'План, мин',
                        'title': 'Название', 'description': 'Описание', 'acceptance_criteria': 'Критерии приёмки',
                        'labels': 'Метки', 'parent_id': 'ID родителя', 'start_date': 'Начало',

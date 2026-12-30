@@ -139,7 +139,9 @@ def test_upgrade_with_project_and_restore(tmp_path):
     migrate(db, scripts)
     ProjectService(db).create(ProjectCreate(key="OLD", name="Проект", methodology="Scrum"))
     previous = set(tmp_path.glob("*.bak"))
-    migrate(db)
+    script = MIGRATIONS / "027_risks.sql"
+    (scripts / script.name).write_bytes(script.read_bytes())
+    migrate(db, scripts)
     backup, = set(tmp_path.glob("*.bak")) - previous
     assert RiskService(db).page(1)["project"]["key"] == "OLD"
     with connect(backup) as source, connect(tmp_path / "restored.db") as restored:

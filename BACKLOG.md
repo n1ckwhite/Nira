@@ -47,7 +47,7 @@
 | NIRA-039 | F6 | DONE | Flow metrics | NIRA-037 | CFD, lead/cycle, throughput, WIP, aging/blocked; cohort fixture. |
 | NIRA-040 | F6 | DONE | Reports UI и glossary | NIRA-038, NIRA-039 | Реальные графики, filters, table fallback, формулы, без fake values. |
 | NIRA-041 | F7 | DONE | Risk register/matrix | NIRA-040 | 1..5 scores, mitigation/trigger/owner, realised risk связан с issue. |
-| NIRA-042 | F7 | TODO | Budget и resource views | NIRA-041 | Копейки, logs+expenses, approved/planned/actual/forecast, shared load. |
+| NIRA-042 | F7 | DONE | Budget и resource views | NIRA-041 | Копейки, logs+expenses, approved/planned/actual/forecast, shared load. |
 | NIRA-043 | F7 | TODO | EVM и project reports | NIRA-042 | Baseline, PV/EV/AC, null divisions, без SP-to-money. |
 | NIRA-044 | F7 | TODO | Stakeholders и change control | NIRA-043 | Approval, communication, CR, traceability, scope/baseline history. |
 | NIRA-045 | F7 | TODO | Quality, releases и incidents | NIRA-044 | Gates, defects, technical debt, release acceptance, RCA/postmortem. |

@@ -1,0 +1,107 @@
+{% extends "layouts/base.html" %}
+{% set base = '/projects/' ~ project.id ~ '/budget' %}
+{% block title %}Бюджет{% endblock %}
+{% block content %}
+<div class="budget">
+<h1>Бюджет · {{ project.key }}</h1>
+<nav class="inbox-filters" aria-label="Выбор проекта">
+  {% for p in projects %}
+  <a href="/projects/{{ p.id }}/budget?day={{ day }}"{% if p.id == project.id %} aria-current="page"{% endif %}>{{ p.key }} · {{ p.name }}</a>
+  {% endfor %}
+</nav>
+<form class="report-filters" action="{{ base }}" method="get">
+  <label>С начала проекта по<input name="day" type="date" value="{{ day }}" max="{{ virtual_date }}" required></label>
+  <button>Показать</button><a href="{{ base }}">Текущий день</a>
+</form>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if notice %}<p role="status">{{ notice }}</p>{% endif %}
+<dl class="report-stats">
+  <div><dt>Утверждено</dt><dd>{{ money(plan.approved if plan else none) }}</dd></div>
+  <div><dt>План на дату</dt><dd>{{ money(plan.planned if plan else none) }}</dd></div>
+  <div><dt>Факт</dt><dd>{{ money(actual) }}</dd></div>
+  <div><dt>Прогноз итога</dt><dd>{{ money(plan.forecast if plan else none) }}</dd></div>
+  <div><dt>Остаток бюджета</dt><dd>{{ money(remaining) }}</dd></div>
+  <div><dt>Отклонение от плана</dt><dd>{{ money(variance) }}</dd></div>
+</dl>
+{% if plan %}<p>План от {{ plan.day }} · версия {{ plan.version }}.</p>
+{% else %}<p>На эту дату бюджет ещё не задан. Фактические затраты учитываются независимо от плана.</p>{% endif %}
+{% if day == virtual_date %}
+<section class="sprint">
+  <details{% if action == 'plan' %} open{% endif %}>
+    <summary>{{ 'Изменить' if plan else 'Задать' }} бюджет</summary>
+    <p>Введите суммы в рублях. План учитывает все затраты с начала проекта по {{ day }}. Прогноз — ваша оценка полной стоимости проекта.</p>
+    <form class="report-filters" action="{{ base }}/plan" method="post" hx-post="{{ base }}/plan" hx-disabled-elt="find button">
+      <input type="hidden" name="expected_day" value="{{ virtual_date }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="expected_version" value="{{ draft.expected_version if action == 'plan' and draft else (plan.version if plan else 1) }}">
+      {% for key, label in [('approved','Утверждено'),('planned','План на дату'),('forecast','Прогноз итога (необязательно)')] %}
+      <label>{{ label }}<input name="{{ key }}" inputmode="decimal" maxlength="20"{% if key != 'forecast' %} required{% endif %}
+        value="{{ draft.get(key, '') if action == 'plan' and draft else (rubles(plan[key]) if plan and plan[key] is not none else '') }}"></label>
+      {% endfor %}
+      <button>Сохранить бюджет</button>
+    </form>
+  </details>
+  <details{% if action == 'expense' %} open{% endif %}>
+    <summary>Добавить расход</summary>
+    <p>Используйте уникальный номер операции в проекте. Стоимость работы уже входит в факт.</p>
+    <form class="report-filters" action="{{ base }}/expense" method="post" hx-post="{{ base }}/expense" hx-disabled-elt="find button">
+      <input type="hidden" name="expected_day" value="{{ virtual_date }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Номер операции<input name="source" required maxlength="100" value="{{ draft.source }}"></label>
+      <label>Категория<select name="category" required>
+        {% for key, label in labels.items() if key != 'work' %}
+        <option value="{{ key }}"{% if draft.category == key %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select></label>
+      <label>Сумма, ₽<input name="amount" required inputmode="decimal" maxlength="20" value="{{ draft.amount }}"></label>
+      <label>Описание<input name="details" required maxlength="500" value="{{ draft.details }}"></label>
+      <button>Записать расход</button>
+    </form>
+  </details>
+</section>
+{% endif %}
+<h2>Загрузка команды · {{ day }}</h2>
+{% if resources %}
+<p>Минуты за день. Доступность общая для всех проектов и уже включает согласованную переработку.</p>
+<section tabindex="0" aria-label="Загрузка команды">
+  <table><thead><tr><th>Сотрудник</th><th>Доступно</th><th>Из них сверхурочно</th><th>Резерв проекта</th><th>Другие резервы</th><th>Факт проекта</th><th>Другие проекты</th><th>Общая загрузка</th></tr></thead>
+  <tbody>{% for r in resources %}
+    <tr><th scope="row">{{ r.name }} · №{{ r.id }}</th>
+      {% for n in [r.available, r.overtime, r.reserved, r.other_reserved, r.minutes, r.other] %}<td>{{ n if n is not none else '—' }}</td>{% endfor %}
+      <td>{{ (r.utilization|string|replace('.', ',')) ~ ' %' if r.utilization is not none else '—' }}</td></tr>
+  {% endfor %}</tbody></table>
+</section>
+{% else %}<p>На эту дату в команде нет сотрудников.</p>{% endif %}
+<h2>План и факт · накопительно</h2>
+{% if timeline %}
+<section tabindex="0" aria-label="Динамика затрат">
+  <table><thead><tr><th>Дата изменения</th><th>План</th><th>Факт</th><th>Отклонение</th></tr></thead>
+  <tbody>{% for t in timeline|reverse %}<tr><th scope="row">{{ t.day }}</th><td>{{ money(t.planned) }}</td><td>{{ money(t.actual) }}</td><td>{{ money(t.variance) }}</td></tr>{% endfor %}</tbody></table>
+</section>
+{% else %}<p>Нет изменений бюджета и затрат.</p>{% endif %}
+<h2>Журнал затрат</h2>
+{% if ledger %}
+<dl class="report-stats">{% for key, amount in categories.items() %}<div><dt>{{ labels[key] }}</dt><dd>{{ money(amount) }}</dd></div>{% endfor %}</dl>
+<section tabindex="0" aria-label="Журнал затрат">
+  <table><thead><tr><th>Дата</th><th>Категория</th><th>Сумма</th><th>Источник</th><th>Описание</th></tr></thead>
+  <tbody>{% for entry in ledger|reverse %}
+    <tr><td>{{ entry.day }}</td><td>{{ labels[entry.category] }}</td><td>{{ money(entry.amount) }}</td>
+      <td>{% if entry.number %}<a href="/projects/{{ project.id }}/issues/{{ entry.number }}">{{ entry.source }}</a>{% else %}{{ entry.source }}{% endif %}</td>
+      <td>{{ entry.details }}{% if entry.minutes %} · {{ entry.minutes }} мин · {{ money(entry.rate) }}/ч{% endif %}</td></tr>
+  {% endfor %}</tbody></table>
+</section>
+{% else %}<p>Работа и расходы пока не зарегистрированы.</p>{% endif %}
+<section class="sprint">
+  <details><summary>Как рассчитаны показатели</summary>
+    <p>Факт равен сумме записей работы и расходов. Для каждой записи минуты умножаются на ставку за час и делятся на 60 с округлением половины копейки вверх.</p>
+    <p>Остаток равен утверждённому бюджету за вычетом факта. Отклонение равно плану на дату за вычетом факта. Отрицательная сумма означает перерасход. Прогноз задаёт руководитель проекта.</p>
+    <p>Загрузка равна доле доступных минут, отработанных во всех проектах. Резерв не считается работой. Прочерк означает отсутствие данных или нулевую доступность.</p>
+  </details>
+  {% if revisions %}
+  <details><summary>История бюджета</summary>
+    {% for r in revisions|reverse %}<p>{{ r.day }} · v{{ r.version }} · Утверждено {{ money(r.approved) }} · План {{ money(r.planned) }} · Прогноз {{ money(r.forecast) }}</p>{% endfor %}
+  </details>
+  {% endif %}
+</section>
+</div>
+{% endblock %}

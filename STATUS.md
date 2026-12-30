@@ -1,9 +1,10 @@
 # Development status — architecture kit v1.4
 
-## F7 in progress (2026-12-30, NIRA-041)
+## F7 in progress (2026-12-30, NIRA-042)
 
 - Migration 027 adds risks and versioned history. The project register and 5×5 matrix support filtering, revision, closure and atomic realisation with a linked backlog task.
-- make check exit 0 (245 tests + repeated smoke). Remaining F7 gates pending.
+- Migration 028 adds versioned budgets and project expenses. The budget view reports costs through a virtual date and daily shared load across projects.
+- make check exit 0 (251 tests + repeated smoke). Remaining F7 gates pending.
 
 ## F6 complete (2026-12-30, NIRA-040)
 

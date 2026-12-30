@@ -296,3 +296,6 @@ html:not(.js) .draft-fallback { display: none; }
   .risk-matrix td { width: 13%; }
 }
 .risk-title { white-space: normal; min-width: 10rem; }
+
+.budget > h2, .budget > section + section { margin-top: var(--s4); }
+.budget .report-stats > div { min-width: 0; overflow-wrap: anywhere; }

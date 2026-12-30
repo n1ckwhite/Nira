@@ -119,7 +119,7 @@ def test_day_upgrade_and_restore(tmp_path):
             assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
             assert not restored.execute("PRAGMA foreign_key_check").fetchall()
             assert restored.execute("SELECT seed FROM scenario_instances").fetchone() == (26001,)
-    assert sorted(versions) == [19, 20, 21, 22, 23, 24, 25, 26]
+    assert sorted(versions) == [19, 20, 21, 22, 23, 24, 25, 26, 27]
     assert SimulationService(path).advance(1, DAY, "upgrade").to_day == "2032-05-04"
 
 
@@ -415,7 +415,7 @@ def test_meeting_upgrade_keeps_dm_history(tmp_path):
         with connect(backup) as source:
             versions.add(source.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0])
         assert ConversationService(backup).inbox(1, 1) == before
-    assert versions == {23, 24, 25, 26}
+    assert versions == {23, 24, 25, 26, 27}
     assert dm.inbox(1, 1) == before
     group = MeetingService(path)
     plan = dict(title="План", agenda="Объём", minutes=60, day=DAY, start="09:00", expected_version=5)
@@ -432,3 +432,29 @@ def test_meeting_upgrade_keeps_dm_history(tmp_path):
         group.receive(mid, 1, "Новое", "b"*32)
     group.receive(mid, 1, "Встреча", "c"*32)
     assert dm.inbox(1, 1) == before
+
+
+def test_budget_shared_work_and_overtime(path):
+    from app.modules.management.budget import BudgetService
+    from app.modules.projects.schemas import IssueCreate
+    from app.modules.projects.service import IssueService
+
+    budget = BudgetService(path)
+    plan(path, minutes=600)
+    pid = ProjectService(path).create(ProjectCreate(key="PM", name="План", methodology="Kanban")).id
+    company = CompanyService(path)
+    for eid in (1, 2, 3):
+        company.apply(pid, "join", dict(expected_version=4+eid, employee_id=eid))
+    company.schedule(pid, DAY, 1, "allocation", dict(expected_version=8, minutes=100))
+    company.schedule(pid, DAY, 1, "overtime", dict(expected_version=9, minutes=30))
+    IssueService(path).create(pid, IssueCreate(title="Заказ", type="Task", priority="Low"))
+    plan(path, pid=pid, minutes=100)
+    assert budget.report(1)["resources"][0]["other_reserved"] == 100
+    budget.record_expense(1, dict(source="1", category="other", amount="0.01", details="Тест"))
+    SimulationService(path).advance(1, DAY, "run")
+    report = budget.report(1, DAY)
+    person = report["resources"][0]
+    assert (person["available"], person["overtime"], person["minutes"], person["other"]) == (510, 30, 410, 100)
+    assert person["utilization"] == 100
+    assert report["actual"] == 410 * 3000 + 1
+    assert budget.report(pid)["actual"] == 100 * 3000

@@ -6,9 +6,9 @@
 {%- endmacro %}
 {% macro form(kind, label, item=None) %}
   {% set url = '/meetings/' ~ meeting.id ~ '/' ~ kind %}
-  <form method="post" action="{{ url }}" hx-post="{{ url }}" hx-disabled-elt="find button">
+  <form{% if kind == "close" %} id="close-{{ meeting.id }}"{% endif %} method="post" action="{{ url }}" hx-post="{{ url }}" hx-disabled-elt="find button">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    {% if kind != 'send' %}<input type="hidden" name="expected_version" value="{{ meeting.version }}">{% endif %}
+    {% if kind not in ('send', 'close') %}<input type="hidden" name="expected_version" value="{{ meeting.version }}">{% endif %}
     {% if item %}<input type="hidden" name="item" value="{{ item.id }}">{% endif %}
     {% if caller is defined %}{{ caller() }}{% endif %}
     <button{% if kind in ('reject','cancel') %} class="secondary"{% endif %}>{{ label }}</button>
@@ -94,7 +94,11 @@
     {% endif %}
     {% if meeting.day <= virtual_date and meeting.state != 'cancelled' %}
       {% set closed = meeting.state == 'closed' %}
-      <details{% if action in ('edit','close') %} open{% endif %}>
+      {% if not closed %}
+      {# Keep the current version outside the draft preserved across message swaps. #}
+      <input type="hidden" form="close-{{ meeting.id }}" name="expected_version" value="{{ meeting.version }}">
+      {% endif %}
+      <details id="minutes-{{ meeting.id }}-{{ meeting.state }}"{% if action == 'send' and not closed %} hx-preserve{% endif %}{% if action in ('edit','close') %} open{% endif %}>
         <summary>{{ 'Редактировать протокол' if closed else 'Подвести итоги' }}</summary>
         {% call form('edit' if closed else 'close', 'Сохранить протокол' if closed else 'Закрыть встречу') %}
         <label>Протокол<textarea name="minutes_text" required maxlength="4000">{{ draft.minutes_text|default(meeting.minutes_text) }}</textarea></label>

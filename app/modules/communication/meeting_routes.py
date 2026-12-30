@@ -76,6 +76,6 @@ def submit(request, data, action, mid=None, pid=None):
     url = f"/meetings/{mid}"
     if not is_partial(request):
         return RedirectResponse(url, status_code=303)
-    response = render(request, mid)
+    response = render(request, mid, action=action if action == "send" else None)
     response.headers["HX-Replace-Url" if not pid else "HX-Push-Url"] = url
     return response

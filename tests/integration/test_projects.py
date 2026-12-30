@@ -2445,7 +2445,10 @@ async def test_group_meeting(web):
     assert "Обсудить &lt;объём&gt;" in page.text and "Аналитик" in page.text
     message = token | dict(body="Вопрос", command_id="a"*32)
     for _ in range(2):
-        assert (await browser.post(url+"/send", data=message, headers=HX)).status_code == 200
+        sent = await browser.post(url+"/send", data=message, headers=HX)
+        assert sent.status_code == 200
+        assert f'id="minutes-{mid}-open" hx-preserve' in sent.text
+        assert f'form="close-{mid}" name="expected_version" value="2"' in sent.text
     service = MeetingService(settings.database_path)
     with pytest.raises(NotFound):
         service.receive(mid, 99, "Ответ", "b"*32)
@@ -2471,3 +2474,82 @@ async def test_group_meeting(web):
         assert db.execute("SELECT employee_id,minutes FROM capacity_entries ORDER BY employee_id").fetchall() == [(1, 45), (2, 45)]
         assert db.execute("SELECT seq,speaker FROM messages ORDER BY seq").fetchall() == [(1, 0), (2, 2)]
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+
+async def test_meeting_minutes_draft_survives_send(web, tmp_path):
+    import shutil
+    import socket
+    import subprocess
+    import threading
+    from pathlib import Path
+
+    import uvicorn
+    from fastapi.responses import HTMLResponse
+
+    chrome = (shutil.which("chromium") or shutil.which("google-chrome")
+              or "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    if not Path(chrome).is_file():
+        pytest.skip("Chrome or Chromium required for HTMX regression")
+
+    browser, token, settings = web
+    await calendar_setup(browser, token, settings)
+    created = await browser.post("/meetings/new/1", data=token | dict(
+        title="План", agenda="Объём", day="2032-05-03", start="10:00",
+        minutes=30, expected_version=4, member_1="on"))
+    url = created.headers["location"]
+    app = create_app(settings)
+
+    @app.get("/draft-test")
+    async def draft_test():
+        return HTMLResponse(f'<iframe width="1200" src="{url}"></iframe>' + """
+        <script>
+        window.onload = () => {
+          const doc = document.querySelector("iframe").contentDocument;
+          const field = name => doc.querySelector('[name="' + name + '"]');
+          field("minutes_text").closest("details").open = true;
+          field("minutes_text").value = "Итоги";
+          field("decisions").value = "Решение";
+          const messages = ["   ", "Вопрос", "Уточнение"];
+          function send() {
+            const message = messages.shift();
+            field("body").value = message;
+            doc.addEventListener("htmx:afterSettle", () => {
+              const minutes = field("minutes_text");
+              if (!minutes.closest("details").open || minutes.value !== "Итоги" ||
+                  field("decisions").value !== "Решение") return;
+              if (message.trim() ? field("body").value || !doc.body.textContent.includes(message)
+                                 : !doc.querySelector("[role=alert]")) return;
+              if (messages.length === 1) {
+                doc.querySelector("[data-theme-toggle]").click();
+                document.querySelector("iframe").width = 375;
+              }
+              if (messages.length) return send();
+              doc.addEventListener("htmx:afterSettle", () => {
+                if (doc.querySelector('form[action$="/edit"]')) document.title = "draft-saved";
+              }, {once: true});
+              minutes.form.requestSubmit();
+            }, {once: true});
+            field("body").form.requestSubmit();
+          }
+          send();
+        };
+        </script>""")
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen()
+        server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        thread.start()
+        try:
+            result = subprocess.run([
+                chrome, "--headless", "--no-first-run", "--disable-background-networking",
+                f"--user-data-dir={tmp_path / 'chrome'}", "--virtual-time-budget=5000", "--dump-dom",
+                f"http://127.0.0.1:{sock.getsockname()[1]}/draft-test",
+            ], capture_output=True, text=True, timeout=30, check=True)
+            assert "<title>draft-saved</title>" in result.stdout
+        finally:
+            server.should_exit = True
+            thread.join(timeout=5)
+    page = await browser.get(url)
+    assert "Итоги" in page.text and "Решение" in page.text

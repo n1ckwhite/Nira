@@ -147,3 +147,32 @@ def test_upgrade_with_project_and_restore(tmp_path):
         assert restored.execute("SELECT MAX(version) FROM schema_migrations").fetchone() == (26,)
         assert restored.execute("SELECT key FROM projects").fetchone() == ("OLD",)
         assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+
+
+@pytest.mark.anyio
+async def test_invalid_stale_edit_keeps_draft_version_and_filters(path):
+    service = RiskService(path)
+    rid = service.register_risk(1, DATA)
+    service.register_risk(1, DATA | dict(expected_version=1, title="Новая версия"), rid)
+    service.register_risk(1, DATA | dict(title="Другой балл", impact=4))
+    app = create_app(Settings(path.parent))
+    base = "http://127.0.0.1/projects/1/risks"
+    edit = f"{base}/{rid}/edit"
+    draft = DATA | dict(expected_version=1, csrf=app.state.csrf, trigger=" ")
+    hx = {"HX-Request": "true", "HX-Current-URL": base + "?score=5&status=open"}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as client:
+        for headers in ({}, hx):
+            invalid = await client.post(edit, data=draft, headers=headers)
+            assert invalid.status_code == 422
+            form = invalid.text.split(f'action="/projects/1/risks/{rid}/edit"')[1].split("</form>")[0]
+            assert DATA["title"] in form
+            assert 'name="expected_version" value="1"' in form
+        assert "Другой балл" not in invalid.text
+        assert '<option selected>5</option>' in invalid.text
+        conflict = await client.post(edit, data=draft | {"trigger": "Исправлено"}, headers=hx)
+        assert conflict.status_code == 409
+        assert "Новая версия" in conflict.text and "Другой балл" not in conflict.text
+        hx["HX-Current-URL"] = base + "?view=matrix&owner=1&score=5"
+        matrix = await client.post(edit, data=draft, headers=hx)
+        assert matrix.status_code == 422
+        assert 'data-cell="5-1">1</a>' in matrix.text and 'data-cell="5-4">0</a>' in matrix.text

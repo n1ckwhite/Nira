@@ -4,6 +4,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse
 from pydantic import ValidationError
+from starlette.datastructures import QueryParams
 
 from app.core.forms import FormData, is_partial
 from app.modules.projects.routes import identifier, templates
@@ -25,13 +26,19 @@ def render(request, pid, rid=None, new=False, status=200, error=None, draft=None
     context = service(request).page(pid, rid)
     owners = {r["owner_id"]: r["owner"] for r in context["risks"]}
     query = request.query_params
+    if status in (409, 422) and request.method == "POST" and is_partial(request) and not query:
+        page_url, _, search = request.headers.get("HX-Current-URL", "").partition("#")[0].partition("?")
+        if page_url == str(request.url_for("register", project_id=pid)):
+            query = QueryParams(search)
     view = query.get("view", "register")
     choices = dict(owner=owners, status=STATUSES, score=SCORES, probability=range(1, 6), impact=range(1, 6))
     filters = {k: query[k] for k in choices if query.get(k)}
     if (view not in ("matrix", "register") or
             any(k not in {*choices, "view", "risk"} or len(query.getlist(k)) != 1 for k in query) or
             any(v not in map(str, choices[k]) for k, v in filters.items())):
-        filters, view, status, error = {}, "register", 422, "Проверьте фильтры реестра."
+        filters, view = {}, "register"
+        if status == 200:
+            status, error = 422, "Проверьте фильтры реестра."
     common = {k: v for k, v in filters.items() if k not in ("probability", "impact")}
     rows = [r for r in context["risks"] if all(str(r["owner_id" if k == "owner" else k]) == v
                                                for k, v in common.items())]

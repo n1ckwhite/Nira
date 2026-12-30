@@ -2,7 +2,7 @@
 {% block title %}Входящие{% endblock %}
 {% macro read_button(through=None) %}
 <form method="post" action="/inbox/read?{{ query }}" hx-post="/inbox/read?{{ query }}"
-      {% if through and can_send %}class="draft-fallback" hx-include="#reply"{% endif %}>
+      {% if through and can_send %}class="draft-fallback" novalidate hx-include="#reply"{% endif %}>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   {% if through %}<input type="hidden" name="through" value="{{ through }}">{% endif %}
   <button class="secondary">Отметить прочитанным</button>

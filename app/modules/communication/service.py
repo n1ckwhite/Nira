@@ -13,6 +13,9 @@ from app.modules.projects.service import NotFound, StaleVersion
 from . import repository as repo
 
 
+INBOX_FILTERS = ("all", "unread", "system")
+
+
 class Message(BaseModel, extra="forbid"):
     body: str
     command_id: str = Field(pattern=r"^[0-9a-f]{32}$")
@@ -45,7 +48,7 @@ class ConversationService:
             yield db
 
     def inbox(self, project=None, employee=None, event=None, filter_by="all"):
-        if filter_by not in ("all", "unread", "system"):
+        if filter_by not in INBOX_FILTERS:
             raise NotFound
         with self._session() as db:
             db.row_factory = Row

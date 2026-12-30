@@ -2312,6 +2312,30 @@ async def test_inbox_dm_order_scope_read_and_restart(web):
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
 
 
+async def test_inbox_read_empty_reply_and_filter(web):
+    from app.modules.communication.service import ConversationService
+
+    browser, token, settings = web
+    await calendar_setup(browser, token, settings)
+    ConversationService(settings.database_path).receive(1, 1, 1, "Ответ", "b"*32)
+    query = "?project=1&employee=1&filter=unread"
+    page = await browser.get("/inbox" + query)
+    read_form = re.search(r'<form [^>]*hx-include="#reply"[^>]*>', page.text)[0]
+    assert "novalidate" in read_form
+    assert 'hx-post="/inbox/read?project=1&amp;employee=1&amp;filter=unread"' in read_form
+    data = token | dict(through="1", body="")
+    read = "/inbox/read" + query
+    for invalid in (read.replace("unread", "unknown"), read + "&filter=all"):
+        assert (await browser.post(invalid, data=data)).status_code == 404
+    active = 'href="/inbox?filter=unread" aria-current="page"'
+    error = await browser.post(read, data=data | dict(through="2"), headers=HX)
+    assert error.status_code == 422 and active in error.text and "Непрочитано · 1" in error.text
+    result = await browser.post(read, data=data, headers=HX)
+    assert result.headers["HX-Replace-Url"] == "/inbox" + query
+    assert active in result.text and "Сообщений пока нет" in result.text
+    assert "Ответ" in result.text.split('id="thread"')[-1]
+
+
 async def test_inbox_system_read_is_separate_from_decision(web):
     from app.modules.simulation.service import SimulationService
 
@@ -2323,7 +2347,13 @@ async def test_inbox_system_read_is_separate_from_decision(web):
     assert "Владелец продукта" in (await browser.get("/inbox?filter=system")).text
     assert "Владелец продукта" in (await browser.get(f"/inbox?event={event}")).text
     assert "Владелец продукта" in (await browser.get("/inbox?filter=unread")).text
-    assert (await browser.post(f"/inbox/read?event={event}", data=token)).status_code == 303
+    query = f"?event={event}&filter=system"
+    page = await browser.get("/inbox" + query)
+    assert f'action="/inbox/read?event={event}&amp;filter=system"' in page.text
+    result = await browser.post("/inbox/read" + query, data=token)
+    assert result.status_code == 303 and result.headers["location"] == "/inbox" + query
+    restored = await browser.get(result.headers["location"])
+    assert 'href="/inbox?filter=system" aria-current="page"' in restored.text
     assert "Владелец продукта" not in (await browser.get("/inbox?filter=unread")).text
     assert sim.home()["decisions"][0]["event_id"] == event
 

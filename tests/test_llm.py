@@ -347,3 +347,111 @@ def test_openrouter_limits_raw_stream_at_128_kib(path, extra):
         assert result.error == "invalid_response"
     else:
         assert result.text == "Готово"
+
+
+def test_scoped_replies_with_bounded_history(path):
+    from app.modules.communication.replies import ReplyService
+
+    dm = ConversationService(path)
+    dm.send(1, 2, "Чужой диалог", "c"*32)
+    with connect(path) as db:
+        db.execute("UPDATE domain_events SET virtual_date='2032-05-10' WHERE event_type='message.sent' AND id=(SELECT event_id FROM messages WHERE command_id=?)", ("a"*32,))
+        db.execute("UPDATE employees SET persona='Любит схемы' WHERE id=1")
+        db.execute("UPDATE issues SET title='Своя задача' WHERE id=1")
+        db.execute("UPDATE issues SET title='Чужая задача' WHERE id=2")
+        db.execute("UPDATE issues SET title='Будущая задача',start_date='2032-05-10' WHERE id=3")
+        for issue, employee in [(1, 1), (2, 2), (3, 1)]:
+            db.execute("INSERT INTO issue_stages VALUES (1,1,?,'in_progress',?,60,60,100)", (issue, employee))
+    replies = ReplyService(LLMService(path))
+    cid = dm.send(1, 1, "Статус?", "d"*32, provider="fake")
+    replies.run(cid, "d"*32)
+    with connect(path) as db:
+        snapshot = db.execute("SELECT request_json FROM llm_requests").fetchone()[0]
+        assert "Любит схемы" in snapshot and "Своя задача" in snapshot
+        assert all(text not in snapshot for text in ["Проверим план?", "Чужой диалог", "Чужая задача", "Будущая задача"])
+    for i in range(12):
+        dm.send(1, 1, "🚀"*4000, f"{i:032x}")
+    dm.send(1, 1, "Последний вопрос", "e"*32, provider="fake")
+    replies.run(cid, "e"*32)
+    with connect(path) as db:
+        snapshot = db.execute("SELECT request_json FROM llm_requests ORDER BY rowid DESC").fetchone()[0]
+        assert len(snapshot.encode()) <= 32768 and json.loads(snapshot)["summary"]
+        assert "Последний вопрос" in snapshot
+        assert db.execute("SELECT COUNT(*) FROM messages").fetchone() == (18,)
+
+
+def test_late_meeting_answer_after_close(path):
+    from app.modules.communication.meetings import MeetingService
+    from app.modules.communication.replies import ReplyService
+
+    meeting = MeetingService(path)
+    mid = meeting.create(1, [1, 2], dict(title="План", agenda="Объём", minutes=30,
+                                         day="2032-05-03", start="09:00", expected_version=5))
+    meeting.send(mid, dict(body="Что дальше?", command_id="b"*32), provider="fake")
+
+    class CloseDuringReply(FakeProvider):
+        def generate(self, data):
+            meeting.update(mid, "close", dict(expected_version=2, minutes_text="Итог", decisions=""))
+            return super().generate(data)
+
+    replies = ReplyService(LLMService(path, CloseDuringReply()))
+    replies.run(mid, "b"*32)
+    assert meeting.page(mid)["meeting"]["state"] == "closed"
+    assert len(meeting.page(mid)["messages"]) == 1
+    assert replies.status(mid) is None
+
+
+def test_meeting_resumes_interrupted_round_without_private_tasks(path):
+    from app.modules.communication.meetings import MeetingService
+    from app.modules.communication.replies import ReplyService
+
+    meeting = MeetingService(path)
+    with connect(path) as db:
+        db.execute("UPDATE employees SET role='Customer' WHERE id=2")
+        db.execute("UPDATE issues SET title='Внутренняя задача' WHERE id=1")
+        db.execute("INSERT INTO issue_stages VALUES (1,1,1,'in_progress',1,60,60,100)")
+    mid = meeting.create(1, [1, 2, 3], dict(title="План", agenda="Объём", minutes=30,
+                                            day="2032-05-03", start="09:00", expected_version=5))
+    meeting.send(mid, dict(body="Что дальше?", command_id="b"*32), provider="fake")
+
+    class InterruptSecond(FakeProvider):
+        def generate(self, data):
+            if data.role == "Customer":
+                raise KeyboardInterrupt
+            return super().generate(data)
+
+    with pytest.raises(KeyboardInterrupt):
+        ReplyService(LLMService(path, InterruptSecond())).run(mid, "b"*32)
+    restarted = ReplyService(LLMService(path))
+    status = restarted.status(mid)
+    assert status["state"] == "pending" and status["attempt"] == 1
+    restarted.retry(mid, {"request_id": status["request_id"], "attempt": "1"}, meeting=True)
+    assert restarted.status(mid) is None
+    assert [m["speaker"] for m in meeting.page(mid)["messages"]] == [0, 1, 2, 3]
+    with connect(path) as db:
+        snapshots = db.execute("SELECT request_json,attempt FROM llm_requests ORDER BY rowid").fetchall()
+        assert [row[1] for row in snapshots] == [1, 2, 1]
+        assert "Внутренняя задача" not in repr(snapshots)
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+
+def test_saved_answer_delivered_once_after_rollback(path):
+    from app.modules.communication.replies import ReplyService
+
+    cid = ConversationService(path).send(1, 1, "Статус?", "b"*32, provider="fake")
+    with connect(path) as db:
+        db.execute("""CREATE TRIGGER reject_delivery BEFORE INSERT ON messages
+                      BEGIN SELECT RAISE(ABORT,'rollback'); END""")
+    with pytest.raises(sqlite3.IntegrityError):
+        ReplyService(LLMService(path)).run(cid, "b"*32)
+    with connect(path) as db:
+        assert db.execute("SELECT COUNT(*) FROM domain_events WHERE event_type='message.sent'").fetchone() == (2,)
+        db.execute("DROP TRIGGER reject_delivery")
+    restarted = ReplyService(LLMService(path))
+    status = restarted.status(cid)
+    assert status["state"] == "succeeded"
+    restarted.retry(cid, {"request_id": status["request_id"], "attempt": "1"}, meeting=False)
+    assert restarted.status(cid) is None
+    with connect(path) as db:
+        assert db.execute("SELECT attempt FROM llm_requests").fetchall() == [(1,)]
+        assert db.execute("SELECT speaker FROM messages ORDER BY seq").fetchall() == [(0,), (0,), (1,)]

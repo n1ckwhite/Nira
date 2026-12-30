@@ -1,3 +1,4 @@
+import re
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,7 +14,7 @@ from app.modules.projects.schemas import Versioned
 from app.modules.projects.service import NotFound, StaleVersion
 
 from . import repository as repo
-from .service import Message, session
+from .service import Message, reply_plan, session
 
 
 class Plan(Meeting):
@@ -52,6 +53,24 @@ TRANSITIONS = {"confirm": ("proposed", "confirmed"), "reject": ("proposed", "rej
                "done": ("confirmed", "done")}
 COMMANDS = {"close": Record, "edit": Record, "cancel": Versioned, "add": Action,
             **dict.fromkeys(TRANSITIONS, Review)}
+
+
+def select_speakers(db, meeting, body, recipient):
+    people = [p for p in repo.roster(db, meeting["id"]).values() if p["eligible"]]
+    if recipient is not None:
+        if type(recipient) is not int or not any(p["id"] == recipient for p in people):
+            raise ValueError
+        return [recipient]
+    if not people:
+        raise ValueError
+    text = body.casefold()
+    words = set(re.findall(r"\w+", text))
+
+    def priority(person):
+        role = person["role"].casefold()
+        return (person["name"].casefold() not in text, words.isdisjoint(role.split()), person["id"])
+
+    return [p["id"] for p in sorted(people, key=priority)[:3]]
 
 
 def lookup(db, mid):
@@ -105,28 +124,36 @@ class MeetingService:
             projects.audit(db, pid, "meeting.created", dict(meeting_id=mid, members=members, **plan.model_dump()))
             return mid
 
-    def send(self, mid, data):
-        self._append(mid, 0, Message.model_validate(data))
+    def send(self, mid, data, *, provider=None, recipient=None):
+        return self._append(mid, 0, Message.model_validate(data), provider, recipient)
 
     def receive(self, mid, speaker, body, command_id):
         if type(speaker) is not int or speaker <= 0:
             raise NotFound
         self._append(mid, speaker, Message(body=body, command_id=command_id))
 
-    def _append(self, mid, speaker, message):
+    def _append(self, mid, speaker, message, provider=None, recipient=None):
         with self._session(write=True) as db:
             m = lookup(db, mid)
             if speaker and speaker not in repo.roster(db, mid):
                 raise NotFound
             previous = repo.previous(db, message.command_id)
             if previous:
-                if tuple(previous) != (mid, speaker, message.body):
+                if (tuple(previous) != (mid, speaker, message.body) or
+                        repo.previous_recipient(db, message.command_id) != recipient):
                     raise StaleVersion
                 return
             if m["state"] != "open" or m["day"] != projects.virtual_date(db):
                 raise StaleVersion
-            repo.append(db, m["project_id"], mid, speaker, message.body, message.command_id)
+            replies = None
+            if provider:
+                if not repo.available(db, 25):
+                    raise NotFound
+                speakers = select_speakers(db, m, message.body, recipient)
+                replies = reply_plan(provider, speakers, recipient)
+            repo.append(db, m["project_id"], mid, speaker, message.body, message.command_id, replies=replies)
             repo.revise(db, mid, "open", "", "")
+            return mid
 
     def update(self, mid, action, data):
         if action not in COMMANDS:

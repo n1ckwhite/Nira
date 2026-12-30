@@ -77,8 +77,18 @@
     {% endif %}
     {% if meeting.state == 'open' %}
       {% if meeting.day == virtual_date %}
+        {% set retry_url = '/meetings/' ~ meeting.id ~ '/retry' %}
+        {% include "pages/_reply.html" %}
         {% call form('send', 'Отправить') %}
         <input type="hidden" name="command_id" value="{{ command_id }}">
+        <label>Кому адресован вопрос
+          <select name="recipient">
+            <option value="">Группе · до трёх ответов</option>
+            {% for person in roster.values() if person.eligible %}
+            <option value="{{ person.id }}"{% if draft.recipient == person.id|string %} selected{% endif %}>{{ person.name }} · {{ person.role }}</option>
+            {% endfor %}
+          </select>
+        </label>
         <label>Сообщение<textarea name="body" required maxlength="4000">{{ draft.body }}</textarea></label>
         {% endcall %}
       {% endif %}
@@ -98,7 +108,7 @@
       {# Keep the current version outside the draft preserved across message swaps. #}
       <input type="hidden" form="close-{{ meeting.id }}" name="expected_version" value="{{ meeting.version }}">
       {% endif %}
-      <details id="minutes-{{ meeting.id }}-{{ meeting.state }}"{% if action == 'send' and not closed %} hx-preserve{% endif %}{% if action in ('edit','close') %} open{% endif %}>
+      <details id="minutes-{{ meeting.id }}-{{ meeting.state }}"{% if action in ('send','retry') and not closed %} hx-preserve{% endif %}{% if action in ('edit','close') %} open{% endif %}>
         <summary>{{ 'Редактировать протокол' if closed else 'Подвести итоги' }}</summary>
         {% call form('edit' if closed else 'close', 'Сохранить протокол' if closed else 'Закрыть встречу') %}
         <label>Протокол<textarea name="minutes_text" required maxlength="4000">{{ draft.minutes_text|default(meeting.minutes_text) }}</textarea></label>

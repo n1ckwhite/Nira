@@ -58,12 +58,15 @@ def create(db, project, employee):
     return cid
 
 
-def append(db, project, cid, speaker, body, command_id):
+def append(db, project, cid, speaker, body, command_id, *, replies=None):
     seq = db.execute("SELECT COALESCE(MAX(seq),0)+1 FROM messages WHERE conversation_id=?", (cid,)).fetchone()[0]
+    payload = dict(conversation_id=cid, seq=seq, speaker=speaker)
+    if replies:
+        payload["replies"] = replies
     event = db.execute("""INSERT INTO domain_events(workspace_id,project_id,actor,event_type,payload,virtual_date)
                           SELECT id,?,?,'message.sent',?,virtual_date FROM workspaces WHERE id=?""",
                        (project, 'user' if not speaker else 'employee',
-                        json.dumps(dict(conversation_id=cid, seq=seq, speaker=speaker)), WORKSPACE)).lastrowid
+                        json.dumps(payload), WORKSPACE)).lastrowid
     db.execute("""INSERT INTO messages(event_id,workspace_id,project_id,conversation_id,seq,speaker,body,command_id)
                   VALUES (?,?,?,?,?,?,?,?)""", (event, WORKSPACE, project, cid, seq, speaker, body, command_id))
 
@@ -104,7 +107,10 @@ def meetings(db, mid=None):
 
 def roster(db, mid):
     return {row["id"]: dict(row) for row in db.execute("""
-        SELECT e.id,e.name,e.role FROM conversation_participants cp
+        SELECT e.id,e.name,e.role,(e.active=1 AND EXISTS (
+            SELECT 1 FROM project_members pm WHERE pm.workspace_id=cp.workspace_id
+            AND pm.project_id=cp.project_id AND pm.employee_id=e.id AND pm.left_event IS NULL
+        )) AS eligible FROM conversation_participants cp
         JOIN employees e ON e.id=cp.employee_id
         WHERE cp.workspace_id=? AND cp.conversation_id=? ORDER BY e.name,e.id""", (WORKSPACE, mid))}
 
@@ -138,3 +144,42 @@ def propose(db, mid, item):
 def transition(db, mid, item, before, after):
     return db.execute("UPDATE action_items SET status=? WHERE meeting_id=? AND id=? AND status=?",
                       (after, mid, item, before)).rowcount
+
+
+def previous_recipient(db, command_id):
+    row = db.execute("""SELECT d.payload FROM messages m JOIN domain_events d ON d.id=m.event_id
+                        WHERE m.workspace_id=? AND m.command_id=?""", (WORKSPACE, command_id)).fetchone()
+    return json.loads(row[0]).get("replies", {}).get("recipient")
+
+
+def recent(db, cid, day):
+    return db.execute("""SELECT m.conversation_id,m.seq,m.speaker,m.body,m.command_id,d.virtual_date,d.payload
+                         FROM messages m JOIN domain_events d ON d.id=m.event_id
+                         WHERE m.workspace_id=? AND m.conversation_id=? AND d.virtual_date<=?
+                         ORDER BY m.seq DESC LIMIT 12""", (WORKSPACE, cid, day)).fetchall()
+
+
+def character(db, cid, speaker):
+    return db.execute("""
+        SELECT e.name,e.role,e.seniority,e.persona,p.id AS project,p.key,p.name AS project_name,
+               c.dm_employee_id,m.state,m.day,m.title,m.agenda
+        FROM conversations c JOIN conversation_participants cp ON cp.conversation_id=c.id
+        JOIN employees e ON e.id=cp.employee_id
+        JOIN projects p ON p.id=c.project_id LEFT JOIN meetings m ON m.id=c.id
+        WHERE c.workspace_id=? AND c.id=? AND cp.speaker=? AND e.id=cp.speaker AND e.active=1
+    """, (WORKSPACE, cid, speaker)).fetchone()
+
+
+def own_tasks(db, project, speaker, day):
+    return db.execute("""
+        SELECT i.number,i.title,s.stage,s.remaining FROM issue_stages s
+        JOIN issues i ON i.id=s.issue_id AND i.project_id=s.project_id
+        WHERE s.workspace_id=? AND s.project_id=? AND s.employee_id=? AND s.remaining>0
+          AND (i.start_date IS NULL OR i.start_date<=?)
+        ORDER BY i.rank,i.id,s.stage LIMIT 5
+    """, (WORKSPACE, project, speaker, day)).fetchall()
+
+
+def reply_status(db, request_id):
+    return db.execute("""SELECT status,attempt FROM llm_requests
+                         WHERE workspace_id=? AND request_id=?""", (WORKSPACE, request_id)).fetchone()

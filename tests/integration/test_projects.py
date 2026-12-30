@@ -2286,6 +2286,7 @@ async def test_inbox_dm_order_scope_read_and_restart(web):
         assert (await browser.post(send, data=form | extra, headers=HX)).status_code == 422
     assert (await browser.post(send, data=form)).headers["location"] == url
     retry = await browser.post(send, data=form, headers=HX)
+    assert retry.text.count("[Офлайн · имитация]") == 1
     assert retry.headers["HX-Replace-Url"] == url and "&lt;script&gt;" in retry.text
     assert (await browser.post(send, data=form | dict(body="Другое"))).status_code == 409
     assert "Привет" not in (await browser.get("/inbox?project=2&employee=1")).text.split('id="thread"')[-1]
@@ -2298,16 +2299,16 @@ async def test_inbox_dm_order_scope_read_and_restart(web):
     service.receive(1, 1, 1, "Ответ два", "c"*32)
     read = "/inbox/read?project=1&employee=1"
     assert (await browser.post(read, data=token | dict(through="99"))).status_code == 422
-    marked = await browser.post(read, data=token | dict(through="2", body="Мой черновик"), headers=HX)
+    marked = await browser.post(read, data=token | dict(through="3", body="Мой черновик"), headers=HX)
     assert marked.status_code == 200 and "Мой черновик</textarea>" in marked.text
     async with client(settings) as restarted:
         unread = await restarted.get("/inbox?filter=unread")
         assert "Непрочитано · 1" in unread.text
         assert "Ответ два" in (await restarted.get(url)).text
-    await browser.post(read, data=token | dict(through="3"))
+    await browser.post(read, data=token | dict(through="4"))
     assert "Сообщений пока нет" in (await browser.get("/inbox?filter=unread")).text
     with connect(settings.database_path) as db:
-        assert db.execute("SELECT seq FROM messages ORDER BY seq").fetchall() == [(1,), (2,), (3,)]
+        assert db.execute("SELECT seq FROM messages ORDER BY seq").fetchall() == [(1,), (2,), (3,), (4,)]
         assert db.execute("SELECT COUNT(*) FROM conversation_participants").fetchone() == (2,)
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
 
@@ -2448,21 +2449,21 @@ async def test_group_meeting(web):
         sent = await browser.post(url+"/send", data=message, headers=HX)
         assert sent.status_code == 200
         assert f'id="minutes-{mid}-open" hx-preserve' in sent.text
-        assert f'form="close-{mid}" name="expected_version" value="2"' in sent.text
+        assert f'form="close-{mid}" name="expected_version" value="4"' in sent.text
     service = MeetingService(settings.database_path)
     with pytest.raises(NotFound):
         service.receive(mid, 99, "Ответ", "b"*32)
     service.receive(mid, 2, "Ответ", "b"*32)
     assert not ConversationService(settings.database_path).inbox()["entries"]
-    close = token | dict(expected_version=2, minutes_text="Итоги", decisions="Согласовано")
+    close = token | dict(expected_version=4, minutes_text="Итоги", decisions="Согласовано")
     assert (await browser.post(url+"/close", data=close)).status_code == 409
-    assert (await browser.post(url+"/close", data=close | dict(expected_version=3))).status_code == 303
+    assert (await browser.post(url+"/close", data=close | dict(expected_version=5))).status_code == 303
     assert (await browser.post(url+"/send", data=message | dict(command_id="c"*32))).status_code == 409
-    item = token | dict(expected_version=4, summary="Обновить план", owner=2, due="2032-05-05")
+    item = token | dict(expected_version=6, summary="Обновить план", owner=2, due="2032-05-05")
     for invalid in [dict(owner=3), dict(due="2032-05-02")]:
         assert (await browser.post(url+"/add", data=item | invalid)).status_code == 422
     assert (await browser.post(url+"/add", data=item)).status_code == 303
-    review = token | dict(expected_version=5, item=1)
+    review = token | dict(expected_version=7, item=1)
     assert (await browser.post(url+"/done", data=review)).status_code == 409
     assert (await browser.post(url+"/confirm", data=review)).status_code == 303
     assert (await browser.post(url+"/reject", data=review)).status_code == 409
@@ -2472,7 +2473,7 @@ async def test_group_meeting(web):
         assert "Обновить план" in page and "В работе" in page
     with connect(settings.database_path) as db:
         assert db.execute("SELECT employee_id,minutes FROM capacity_entries ORDER BY employee_id").fetchall() == [(1, 45), (2, 45)]
-        assert db.execute("SELECT seq,speaker FROM messages ORDER BY seq").fetchall() == [(1, 0), (2, 2)]
+        assert db.execute("SELECT seq,speaker FROM messages ORDER BY seq").fetchall() == [(1, 0), (2, 1), (3, 2), (4, 2)]
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
 
 
@@ -2553,3 +2554,68 @@ async def test_meeting_minutes_draft_survives_send(web, tmp_path):
             thread.join(timeout=5)
     page = await browser.get(url)
     assert "Итоги" in page.text and "Решение" in page.text
+
+
+async def test_meeting_speaker_selection_and_context(web):
+    browser, token, settings = web
+    await calendar_setup(browser, token, settings)
+    for i, role in enumerate(["BE", "BA", "UX"], 2):
+        data = PROFILE | dict(name=f"Участник {i}", persona=f"Личный профиль {i}",
+                              role=role, expected_version=i+2)
+        await browser.post("/projects/1/team/create", data=token | data)
+    form = token | dict(title="План", agenda="Проверка", day="2032-05-03", start="10:00",
+                        minutes=45, expected_version=7, member_1="on", member_2="on",
+                        member_3="on", member_4="on")
+    url = (await browser.post("/meetings/new/1", data=form)).headers["location"]
+    message = token | dict(body="Что с API?", command_id="a"*32, recipient="2")
+    for value in ("99", "0", "-1", "1.5"):
+        assert (await browser.post(url+"/send", data=message | dict(recipient=value))).status_code == 422
+    for _ in range(2):
+        sent = await browser.post(url+"/send", data=message, headers=HX)
+        assert sent.status_code == 200 and 'name="recipient"' in sent.text
+    assert (await browser.post(url+"/send", data=message | dict(recipient="1"))).status_code == 409
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT speaker FROM messages ORDER BY seq").fetchall() == [(0,), (2,)]
+        snapshot, = db.execute("SELECT request_json FROM llm_requests").fetchone()
+        assert "Личный профиль 2" in snapshot and "Личный профиль 3" not in snapshot
+        assert "Проверка" in snapshot and "Что с API?" in snapshot
+    auto = message | dict(body="Участник 4, обсудим дизайн", command_id="b"*32, recipient="")
+    assert (await browser.post(url+"/send", data=auto)).status_code == 303
+    with connect(settings.database_path) as db:
+        speakers = [r[0] for r in db.execute("SELECT speaker FROM messages ORDER BY seq")]
+        assert speakers[:4] == [0, 2, 0, 4] and len(speakers) == 6 and len(set(speakers[3:])) == 3
+        last = json.loads(db.execute("SELECT request_json FROM llm_requests ORDER BY rowid DESC").fetchone()[0])
+        assert sum("Офлайн" in msg for msg in last["transcript_tail"]) == 3
+        assert db.execute("SELECT COUNT(*) FROM capacity_entries").fetchone() == (4,)
+
+
+async def test_dm_failure_retry_after_restart(web, monkeypatch):
+    from app.integrations.llm.provider import FakeProvider
+
+    browser, token, settings = web
+    await calendar_setup(browser, token, settings)
+    query = "?project=1&employee=1"
+
+    def timeout(self, request):
+        raise TimeoutError("private")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(FakeProvider, "generate", timeout)
+        form = token | dict(body="Мой вопрос", command_id="b"*32)
+        sent = await browser.post("/inbox/send"+query, data=form, headers=HX)
+        assert sent.status_code == 200 and "не удалось получить ответ" in sent.text
+        assert "private" not in sent.text and "Мой вопрос" in sent.text
+    async with client(settings) as restarted:
+        page = (await restarted.get("/inbox"+query)).text
+        data = {field: re.search(f'name="{field}" value="([^"]+)"', page)[1]
+                for field in ("csrf", "request_id", "attempt")}
+        retry = "/inbox/retry"+query
+        assert (await restarted.post("/meetings/1/retry", data=data)).status_code == 404
+        denied = await restarted.post(retry, data=data | dict(request_id="f"*32))
+        assert denied.status_code == 409
+        result = await restarted.post(retry, data=data, headers=HX)
+        assert result.status_code == 200 and result.text.count("[Офлайн · имитация]") == 1
+        assert (await restarted.post(retry, data=data)).status_code == 409
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT attempt,status FROM llm_requests").fetchall() == [(2, "succeeded")]
+        assert db.execute("SELECT speaker FROM messages ORDER BY seq").fetchall() == [(0,), (1,)]

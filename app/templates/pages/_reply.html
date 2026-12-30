@@ -1,0 +1,18 @@
+{% if external %}
+<p>Ответ через OpenRouter. Профиль участника, сведения о проекте и фрагменты переписки передаются внешнему сервису.</p>
+{% else %}
+<p>Офлайн · ответы участников имитируются.</p>
+{% endif %}
+{% if reply %}
+<form method="post" action="{{ retry_url }}" hx-post="{{ retry_url }}" hx-disabled-elt="find button">
+  <p role="status">{{ reply.name }} ·
+    {% if reply.state == 'failed' %}не удалось получить ответ.
+    {% elif reply.state == 'pending' %}ответ ещё не получен. Повтор прервёт ожидание предыдущего ответа.
+    {% elif reply.state == 'succeeded' %}ответ готов к доставке.
+    {% else %}ответ ещё не запрошен.{% endif %}</p>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="request_id" value="{{ reply.request_id }}">
+  <input type="hidden" name="attempt" value="{{ reply.attempt }}">
+  <button class="secondary">{{ 'Повторить запрос' if reply.state in ('failed','pending') else 'Продолжить' }}</button>
+</form>
+{% endif %}

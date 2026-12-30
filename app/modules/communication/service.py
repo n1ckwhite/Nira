@@ -1,6 +1,7 @@
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from secrets import token_hex
 from sqlite3 import Row
 
 from pydantic import BaseModel, Field, field_validator
@@ -26,6 +27,12 @@ class Message(BaseModel, extra="forbid"):
         if not 1 <= len(value.strip()) <= 4000 or "\0" in value:
             raise ValueError
         return value.strip()
+
+
+def reply_plan(provider, speakers, recipient=None):
+    if provider:
+        return dict(provider=provider, recipient=recipient,
+                    turns=[[speaker, token_hex(16)] for speaker in speakers])
 
 
 def find_contact(rows, project, employee):
@@ -70,15 +77,15 @@ class ConversationService:
         return dict(virtual_date=day, contacts=people, entries=items, filter_by=filter_by,
                     thread=thread or contact, can_send=bool(contact), messages=messages, notice=notice)
 
-    def send(self, project, employee, body, command_id):
-        self._append(project, employee, 0, body, command_id)
+    def send(self, project, employee, body, command_id, *, provider=None):
+        return self._append(project, employee, 0, body, command_id, provider)
 
     def receive(self, project, employee, speaker, body, command_id):
         if type(speaker) is not int or speaker <= 0 or speaker != employee:
             raise NotFound
         self._append(project, employee, speaker, body, command_id)
 
-    def _append(self, project, employee, speaker, body, command_id):
+    def _append(self, project, employee, speaker, body, command_id, provider=None):
         message = Message(body=body, command_id=command_id)
         body = message.body
         with session(self.path, write=True) as db:
@@ -91,7 +98,10 @@ class ConversationService:
             if not repo.active(db, project, employee):
                 raise NotFound
             cid = current[0] if current else repo.create(db, project, employee)
-            repo.append(db, project, cid, speaker, body, command_id)
+            if provider and not repo.available(db, 25):
+                raise NotFound
+            repo.append(db, project, cid, speaker, body, command_id, replies=reply_plan(provider, [employee]))
+            return cid
 
     def read(self, project, employee, through):
         with session(self.path, write=True) as db:

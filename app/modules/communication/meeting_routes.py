@@ -9,6 +9,7 @@ from app.modules.projects.routes import identifier, templates
 from app.modules.projects.service import StaleVersion
 
 from .meetings import MeetingService
+from .replies import ReplyService
 
 router = APIRouter(prefix="/meetings")
 
@@ -19,6 +20,8 @@ def service(request):
 
 def render(request, mid=None, pid=None, status=200, error=None, draft=None, action=None):
     context = service(request).page(mid, pid)
+    llm = request.app.state.llm
+    context.update(reply=ReplyService(llm).status(mid), external=llm.provider.name == "openrouter")
     context.update(partial=is_partial(request), page="meetings", csrf=request.app.state.csrf,
                    command_id=token_hex(16), error=error, draft=draft or {}, action=action)
     return templates.TemplateResponse(request=request, name="pages/meetings.html", context=context,
@@ -65,7 +68,15 @@ def submit(request, data, action, mid=None, pid=None):
                 raise ValueError
             mid = meetings.create(pid, members, fields)
         elif action == "send":
-            meetings.send(mid, data)
+            llm = request.app.state.llm
+            raw = data.get("recipient", "")
+            if raw and not (raw.isascii() and raw.isdecimal() and len(raw) <= 19):
+                raise ValueError
+            message = {k: v for k, v in data.items() if k != "recipient"}
+            cid = meetings.send(mid, message, provider=llm.provider.name, recipient=int(raw) if raw else None)
+            ReplyService(llm).run(cid, message["command_id"])
+        elif action == "retry":
+            ReplyService(request.app.state.llm).retry(mid, data, meeting=True)
         else:
             meetings.update(mid, action, data)
     except StaleVersion:
@@ -76,6 +87,6 @@ def submit(request, data, action, mid=None, pid=None):
     url = f"/meetings/{mid}"
     if not is_partial(request):
         return RedirectResponse(url, status_code=303)
-    response = render(request, mid, action=action if action == "send" else None)
+    response = render(request, mid, action=action if action in ("send", "retry") else None)
     response.headers["HX-Replace-Url" if not pid else "HX-Push-Url"] = url
     return response

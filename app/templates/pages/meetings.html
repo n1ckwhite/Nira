@@ -1,0 +1,132 @@
+{% extends "layouts/base.html" %}
+{% block title %}Встречи{% endblock %}
+{% macro status(m) -%}
+  {{ 'Отменена' if m.state == 'cancelled' else 'Закрыта' if m.state == 'closed' else
+     'Запланирована' if m.day > virtual_date else 'Сегодня' if m.day == virtual_date else 'Ожидает протокола' }}
+{%- endmacro %}
+{% macro form(kind, label, item=None) %}
+  {% set url = '/meetings/' ~ meeting.id ~ '/' ~ kind %}
+  <form method="post" action="{{ url }}" hx-post="{{ url }}" hx-disabled-elt="find button">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if kind != 'send' %}<input type="hidden" name="expected_version" value="{{ meeting.version }}">{% endif %}
+    {% if item %}<input type="hidden" name="item" value="{{ item.id }}">{% endif %}
+    {% if caller is defined %}{{ caller() }}{% endif %}
+    <button{% if kind in ('reject','cancel') %} class="secondary"{% endif %}>{{ label }}</button>
+  </form>
+{% endmacro %}
+{% block content %}
+<h1>Встречи</h1>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<div class="inbox">
+  <div>
+    <section>
+      {% if choices %}
+      <details{% if not meeting %} open{% endif %}>
+        <summary>Новая встреча</summary>
+        {% for id, key in choices.items() %}
+        <a href="/meetings/new/{{ id }}#meeting"{% if pid == id %} aria-current="page"{% endif %}>{{ key }} · Выбрать проект</a>
+        {% endfor %}
+      </details>
+      {% else %}<a href="/projects">Добавьте сотрудников в проект</a>{% endif %}
+    </section>
+    <section aria-label="Список встреч">
+      {% for m in meetings %}
+      <a href="/meetings/{{ m.id }}#meeting"{% if meeting and meeting.id == m.id %} aria-current="page"{% endif %}>
+        <strong>{{ m.title }}</strong><br>{{ m.key }} · {{ m.day }} · {{ status(m) }}
+      </a>
+      {% else %}Встреч пока нет.{% endfor %}
+    </section>
+  </div>
+  <div id="meeting" tabindex="-1">
+    {% if pid %}
+    <form method="post" action="/meetings/new/{{ pid }}" hx-post="/meetings/new/{{ pid }}" hx-disabled-elt="find button">
+      <h2>Новая встреча · {{ choices[pid] }}</h2>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="expected_version" value="{{ company_version }}">
+      <label>Название<input name="title" maxlength="160" required value="{{ draft.title }}"></label>
+      <label>Повестка<textarea name="agenda" rows="3" maxlength="4000" required>{{ draft.agenda }}</textarea></label>
+      <div class="backlog-controls">
+        <label>Дата<input type="date" name="day" required min="{{ virtual_date }}" value="{{ draft.day|default(virtual_date) }}"></label>
+        <label>Начало<input type="time" name="start" required value="{{ draft.start|default('10:00') }}"></label>
+        <label>Минуты<input type="number" min="1" max="1440" name="minutes" required value="{{ draft.minutes|default(30) }}"></label>
+      </div>
+      <strong>Участники · вы и сотрудники проекта</strong>
+      {% for person in contacts %}
+      <label class="scrum-confirm"><input type="checkbox" name="member_{{ person.employee }}"{% if draft.get('member_' ~ person.employee) %} checked{% endif %}>
+        {{ person.name }} · {{ person.role }}</label>
+      {% endfor %}
+      <button>Запланировать встречу</button>
+    </form>
+    {% elif meeting %}
+    <section>
+      <h2>{{ meeting.title }}</h2>
+      <p><a href="/projects/{{ meeting.project_id }}/calendar?day={{ meeting.day }}&amp;event=meeting">{{ meeting.key }} · {{ meeting.day }} в {{ '%02d:%02d'|format(meeting.start_minute // 60, meeting.start_minute % 60) }}</a>
+        · {{ meeting.minutes }} мин · {{ status(meeting) }}</p>
+      <p>Вы{% for person in roster.values() %}, {{ person.name }} ({{ person.role }}){% endfor %}</p>
+      <h3>Повестка</h3>
+      <div class="description">{{ meeting.agenda }}</div>
+    </section>
+    {% if messages or (meeting.state == 'open' and meeting.day == virtual_date) %}
+    <section>
+      <h2>Обсуждение</h2>
+      {% for msg in messages %}
+      <article><strong>{{ roster[msg.speaker].name if msg.speaker else 'Вы' }}</strong> · {{ msg.day }}
+        <div class="description">{{ msg.body }}</div></article>
+      {% else %}Реплик пока нет.{% endfor %}
+    </section>
+    {% endif %}
+    {% if meeting.state == 'open' %}
+      {% if meeting.day == virtual_date %}
+        {% call form('send', 'Отправить') %}
+        <input type="hidden" name="command_id" value="{{ command_id }}">
+        <label>Сообщение<textarea name="body" required maxlength="4000">{{ draft.body }}</textarea></label>
+        {% endcall %}
+      {% endif %}
+      {% if meeting.day >= virtual_date and meeting.version == 1 %}
+        {{ form('cancel', 'Отменить встречу и освободить время') }}
+      {% endif %}
+    {% elif meeting.state == 'closed' %}
+      <section>
+        <h2>Протокол</h2>
+        <div class="description">{{ meeting.minutes_text }}</div>
+        {% if meeting.decisions %}<h3>Решения</h3><div class="description">{{ meeting.decisions }}</div>{% endif %}
+      </section>
+    {% endif %}
+    {% if meeting.day <= virtual_date and meeting.state != 'cancelled' %}
+      {% set closed = meeting.state == 'closed' %}
+      <details{% if action in ('edit','close') %} open{% endif %}>
+        <summary>{{ 'Редактировать протокол' if closed else 'Подвести итоги' }}</summary>
+        {% call form('edit' if closed else 'close', 'Сохранить протокол' if closed else 'Закрыть встречу') %}
+        <label>Протокол<textarea name="minutes_text" required maxlength="4000">{{ draft.minutes_text|default(meeting.minutes_text) }}</textarea></label>
+        <label>Решения<textarea name="decisions" maxlength="2000">{{ draft.decisions|default(meeting.decisions) }}</textarea></label>
+        {% endcall %}
+      </details>
+      {% if closed %}
+      <section>
+        <h2>Поручения</h2>
+        {% for item in items %}
+        <article>
+          <strong>{{ item.summary }}</strong>
+          <p>{{ roster[item.owner].name if item.owner else 'Вы' }} · до {{ item.due }} ·
+            {{ {'proposed':'На рассмотрении','confirmed':'В работе','rejected':'Отклонено','done':'Выполнено'}[item.status] }}</p>
+          {% if item.status == 'proposed' %}
+          <div class="backlog-controls">{{ form('confirm', 'Подтвердить', item) }}{{ form('reject', 'Отклонить', item) }}</div>
+          {% elif item.status == 'confirmed' %}{{ form('done', 'Отметить выполненным', item) }}{% endif %}
+        </article>
+        {% else %}Поручений пока нет.{% endfor %}
+      </section>
+      {% call form('add', 'Предложить поручение') %}
+        <label>Поручение<input name="summary" required maxlength="500" value="{{ draft.summary }}"></label>
+        <label>Ответственный<select name="owner"><option value="0">Вы</option>
+          {% for person in roster.values() %}<option value="{{ person.id }}"{% if draft.owner == person.id|string %} selected{% endif %}>{{ person.name }}</option>{% endfor %}
+        </select></label>
+        <label>Срок<input type="date" name="due" required min="{{ virtual_date }}" value="{{ draft.due }}"></label>
+      {% endcall %}
+      {% endif %}
+    {% endif %}
+    {% else %}
+    <section><h2>Обсуждения и протоколы</h2>Выберите встречу или проект для планирования.</section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

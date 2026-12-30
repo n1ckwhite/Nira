@@ -88,7 +88,7 @@
     <p>{{ link(item.day, item.weekday ~ ' ' ~ item.day) }} · {{ item.minutes ~ ' мин' if item.minutes else 'Нерабочий день' }}</p>
     {% if item.events %}<ul>{% for e in item.events %}
       <li>{% if e.kind == 'meeting' %}{{ '%02d:%02d'|format(e.start_minute // 60, e.start_minute % 60) }} · {% endif %}
-      {{ e.name }} · {{ kinds[e.kind] }}{% if e.project_key %} · {{ e.project_key }}{% endif %} · {{ e.minutes }} мин</li>
+      {{ e.name }} · {{ kinds[e.kind] }}{% if e.project_key %} · {{ e.project_key }}{% endif %} · {{ e.minutes }} мин{% if e.meeting_id %} · <a href="/meetings/{{ e.meeting_id }}">Открыть встречу</a>{% endif %}</li>
     {% endfor %}</ul>{% endif %}
   {% endfor %}
 </section>

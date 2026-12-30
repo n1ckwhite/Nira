@@ -14,6 +14,10 @@ def is_partial(request: Request) -> bool:
 
 
 async def protected_form(request: Request) -> dict[str, str]:
+    return await parse_form(request, 16)
+
+
+async def parse_form(request: Request, max_fields: int | None) -> dict[str, str]:
     origin = request.headers.get("origin")
     if origin is not None and origin != str(request.base_url).rstrip("/"):
         raise FormError(403, "Недопустимый источник запроса")
@@ -25,7 +29,7 @@ async def protected_form(request: Request) -> dict[str, str]:
             raise FormError(413, "Слишком большая форма")
         body.extend(chunk)
     try:
-        pairs = parse_qsl(body.decode(), keep_blank_values=True, max_num_fields=16, errors="strict")
+        pairs = parse_qsl(body.decode(), keep_blank_values=True, max_num_fields=max_fields, errors="strict")
     except ValueError:
         raise FormError(422, "Некорректная форма") from None
     data = dict(pairs)

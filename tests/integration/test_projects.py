@@ -2415,3 +2415,59 @@ async def test_inbox_upgrade_atomicity_and_membership(tmp_path):
                 db.execute("INSERT INTO conversations(workspace_id,project_id,dm_employee_id) VALUES(2,3,1)")
             with pytest.raises(NotFound):
                 service.send(3, 1, "Чужой проект", "d"*32)
+
+
+async def test_group_meeting(web):
+    from app.modules.communication.meetings import MeetingService
+    from app.modules.communication.service import ConversationService
+    from app.modules.projects.service import NotFound
+
+    browser, token, settings = web
+    await calendar_setup(browser, token, settings)
+    await browser.post("/projects/1/team/create", data=token | PROFILE | dict(name="Аналитик", expected_version=4))
+    form = token | dict(title="План", agenda="Обсудить <объём>", day="2032-05-03", start="10:00",
+                        minutes=45, expected_version=5, member_1="on", member_2="on")
+    create = "/meetings/new/1"
+    assert (await browser.post(create, data={"title": "План"})).status_code == 403
+    assert (await browser.post("/meetings/new/2", data=form)).status_code == 422
+    for invalid in [dict(start="23:45"), dict(day="2032-02-31"), dict(member_3="on")]:
+        assert (await browser.post(create, data=form | invalid)).status_code == 422
+    assert (await browser.post(create, data=form | dict(minutes=0))).status_code == 422
+    result = await browser.post(create, data=form)
+    assert result.status_code == 303
+    url = result.headers["location"]
+    mid = int(url.split("/")[-1])
+    assert f'href="{url}"' in (await browser.get("/")).text
+    assert f'href="{url}"' in (await browser.get("/projects/1/calendar")).text
+    assert (await browser.post(create, data=form)).status_code == 409
+    assert (await browser.post(create, data=form | dict(expected_version=6, start="10:30"))).status_code == 422
+    page = await browser.get(url)
+    assert "Обсудить &lt;объём&gt;" in page.text and "Аналитик" in page.text
+    message = token | dict(body="Вопрос", command_id="a"*32)
+    for _ in range(2):
+        assert (await browser.post(url+"/send", data=message, headers=HX)).status_code == 200
+    service = MeetingService(settings.database_path)
+    with pytest.raises(NotFound):
+        service.receive(mid, 99, "Ответ", "b"*32)
+    service.receive(mid, 2, "Ответ", "b"*32)
+    assert not ConversationService(settings.database_path).inbox()["entries"]
+    close = token | dict(expected_version=2, minutes_text="Итоги", decisions="Согласовано")
+    assert (await browser.post(url+"/close", data=close)).status_code == 409
+    assert (await browser.post(url+"/close", data=close | dict(expected_version=3))).status_code == 303
+    assert (await browser.post(url+"/send", data=message | dict(command_id="c"*32))).status_code == 409
+    item = token | dict(expected_version=4, summary="Обновить план", owner=2, due="2032-05-05")
+    for invalid in [dict(owner=3), dict(due="2032-05-02")]:
+        assert (await browser.post(url+"/add", data=item | invalid)).status_code == 422
+    assert (await browser.post(url+"/add", data=item)).status_code == 303
+    review = token | dict(expected_version=5, item=1)
+    assert (await browser.post(url+"/done", data=review)).status_code == 409
+    assert (await browser.post(url+"/confirm", data=review)).status_code == 303
+    assert (await browser.post(url+"/reject", data=review)).status_code == 409
+    async with client(settings) as restarted:
+        page = (await restarted.get(url)).text
+        assert page.index("Вопрос") < page.index("Ответ") and "Итоги" in page and "Согласовано" in page
+        assert "Обновить план" in page and "В работе" in page
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT employee_id,minutes FROM capacity_entries ORDER BY employee_id").fetchall() == [(1, 45), (2, 45)]
+        assert db.execute("SELECT seq,speaker FROM messages ORDER BY seq").fetchall() == [(1, 0), (2, 2)]
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()

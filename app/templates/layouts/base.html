@@ -26,6 +26,7 @@
         <h2>Рабочее пространство</h2>
         <a href="/"{% if page == 'home' %} aria-current="page"{% endif %}>Рабочий день</a>
         <a href="/inbox"{% if page == "inbox" %} aria-current="page"{% endif %}>Входящие</a>
+        <a href="/meetings"{% if page == "meetings" %} aria-current="page"{% endif %}>Встречи</a>
         <a href="/projects"{% if page == 'projects' %} aria-current="page"{% endif %}>Проекты</a>
         {% if project %}
         <h2>Проект · {{ project.key }}</h2>

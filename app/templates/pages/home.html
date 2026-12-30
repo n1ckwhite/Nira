@@ -66,7 +66,7 @@
       {% if available is not none %}<p>Доступно команде · {{ available }} мин</p>{% endif %}
       <h2>Ближайшие встречи</h2>
       {% for m in meetings %}
-      <p><a href="/projects/{{ m.project_id }}/calendar?day={{ m.day }}&amp;event=meeting">{{ m.key }} · {{ m.day }} в {{ '%02d:%02d'|format(m.start_minute // 60, m.start_minute % 60) }}</a>
+      <p><a href="{% if m.meeting_id %}/meetings/{{ m.meeting_id }}{% else %}/projects/{{ m.project_id }}/calendar?day={{ m.day }}&amp;event=meeting{% endif %}">{{ m.key }} · {{ m.day }} в {{ '%02d:%02d'|format(m.start_minute // 60, m.start_minute % 60) }}</a>
       <br>{{ m.name }} · {{ m.minutes }} мин</p>
       {% else %}Встречи не запланированы.{% endfor %}
     </section>

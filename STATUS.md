@@ -1,5 +1,10 @@
 # Development status — architecture kit v1.4
 
+## F6 in progress (2026-12-30, NIRA-037)
+
+- Read-only MetricsService.report returns versioned project and sprint snapshots by virtual day. Uses existing history and frozen sprint snapshots. No new migration.
+- make check exit 0 (229 tests + repeated smoke). Scrum and flow reports and UI pending.
+
 ## F5 complete (2026-12-30, NIRA-036)
 
 - Migration 023 adds project DMs, participants, ordered messages and read state. /inbox lists conversations and visible simulation events. DM sends trigger one reply.

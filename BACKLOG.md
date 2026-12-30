@@ -42,7 +42,7 @@
 | NIRA-034 | F5 | DONE | OpenRouter adapter | NIRA-033 | Env key, timeout/retry/429, validation, no transaction across network; live optional. |
 | NIRA-035 | F5 | DONE | Role context и meeting orchestration | NIRA-034 | Scoped persona, bounded replies, participant validation, no hidden future data. |
 | NIRA-036 | F5 | DONE | Typed proposals и scenario generation | NIRA-035 | Preview, approval, stale rejection, audit, schema validation; no arbitrary code. |
-| NIRA-037 | F6 | TODO | Metric history queries | NIRA-036 | As-of scope/status snapshots, versioned definitions, empty/null. |
+| NIRA-037 | F6 | DONE | Metric history queries | NIRA-036 | As-of scope/status snapshots, versioned definitions, empty/null. |
 | NIRA-038 | F6 | TODO | Scrum metrics | NIRA-037 | Velocity, burndown, burnup, goal; fixture and reopen policy. |
 | NIRA-039 | F6 | TODO | Flow metrics | NIRA-037 | CFD, lead/cycle, throughput, WIP, aging/blocked; cohort fixture. |
 | NIRA-040 | F6 | TODO | Reports UI и glossary | NIRA-038, NIRA-039 | Реальные графики, filters, table fallback, формулы, без fake values. |

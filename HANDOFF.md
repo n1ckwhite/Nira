@@ -1,6 +1,6 @@
 # Latest checkpoint
 
-- 2026-12-30 · task/NIRA-036, local only, no push. NIRA-036 DONE, F5 complete.
-- Review fixes in app/modules/communication/{proposals,proposal_routes}.py and app/integrations/llm/{provider,openrouter}.py. Request hashes bind local proposal versions before generation. Open meetings return 409. Migration 026 remains current.
-- Both regressions failed before fix (exit 1). tests/test_proposals.py + tests/test_llm.py exit 0 (66). make check exit 0 (225 + repeated smoke). FastAPI telemetry deprecation warning. OpenRouter via MockTransport only. Astra and Python 3.10 unverified.
-- No local blocker. Next NIRA-037, metric history queries.
+- 2026-12-30 · task/NIRA-037 based on local task/NIRA-036 (c96fb94), local only, no push. NIRA-037 DONE, F6 in progress.
+- app/modules/metrics/{service,repository}.py, docs/METRICS.md. MetricsService.report(project_id, as_of_day, filters) reads project or sprint history. No schema change after 026.
+- tests/test_metric_history.py exit 0 (4). make check exit 0 (229 + repeated smoke). FastAPI telemetry deprecation warning. Astra and Python 3.10 unverified.
+- No local blocker. Next NIRA-038, Scrum metrics.

@@ -2382,7 +2382,7 @@ async def test_inbox_upgrade_atomicity_and_membership(tmp_path):
         for backup in backups:
             with connect(backup) as source:
                 versions[source.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]] = backup
-        assert sorted(versions) == [22, 23]
+        assert sorted(versions) == [22, 23, 24]
         with connect(versions[22]) as source, connect(tmp_path / "restore.db") as restored:
             source.backup(restored)
             assert restored.execute("SELECT MAX(version) FROM schema_migrations").fetchone() == (22,)

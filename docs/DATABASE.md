@@ -83,3 +83,7 @@ Numbered immutable SQL files, schema_migrations(version, checksum, applied_at). 
 Миграция переносит conversations, conversation_participants и messages с сохранением ID, порядка и read_through. Для встреч dm_employee_id равен NULL. meetings.id совпадает с ID диалога, состав хранится в conversation_participants. Уникальная пара meeting_id и employee_id в capacity_entries защищает от повторного резерва. Старые календарные записи остаются самостоятельными.
 
 action_items ссылается на участника встречи, где 0 обозначает пользователя. Статусы proposed → confirmed → done или proposed → rejected. Обновления протокола, решений и поручений используют общую версию встречи и журнал domain_events. См. [ADR-0010](adr/0010-group-meetings.md).
+
+## 025 · Запросы к провайдеру
+
+`llm_requests` хранит снимок разрешённого контекста, SHA-256, провайдера, номер попытки, состояние и проверенный результат в пределах рабочего пространства. Время начала и завершения записывается в UTC. В состоянии pending результат и время завершения пусты. Обновление результата сверяет попытку и статус в транзакции. При ручном повторе сохраняются ID и входные данные. См. [ADR-0011](adr/0011-llm-requests.md).

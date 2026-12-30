@@ -14,3 +14,11 @@ One conversation with participant IDs; ordered messages (seq), virtual date, act
 
 ## Proposals
 Allowed typed commands only, e.g. `suggest_action_item(owner_id, title, due_day)`, `request_change(requirement_id, rationale)`, `suggest_risk(title, evidence_ids)`; no arbitrary commands. Persist proposal with expected_state_version, evidence and requester. User confirms where needed; service revalidates permissions, entity IDs and state; idempotent application + audit. Stale proposal rejected/reviewed. LLM never writes project state directly. Scenario generation uses versioned JSON schema and validates relationships/feasibility before preview and confirmation. No network calls in day transaction.
+
+## NIRA-033 · Локальный провайдер
+
+Без ключа фабрика приложения создаёт `app.state.llm` с FakeProvider. Он всегда маркирует имитацию и работает без сети. При заданном ключе адаптер пока отсутствует (`None` до NIRA-034). Автоматическая отправка реплик в диалоги относится к NIRA-035.
+
+Вызывающий сервис сначала сохраняет сообщение и формирует разрешённый контекст. Для `LLMService.generate` нужен созданный workspace и стабильный request_id из 32 шестнадцатеричных символов нижнего регистра. Вход ограничен 64 фактами, 32 последними репликами, 4000 символами на элемент или резюме и 32768 байтами UTF-8 на весь JSON. Бюджет можно уменьшить через max_bytes. Превышение жёстких пределов вызывает ошибку валидации, превышение настроенного бюджета даёт context_limit до вызова адаптера. Бюджет в байтах не измеряет токены модели. Поддерживается только текстовый ответ без предложений.
+
+`lookup(request_id)` возвращает номер попытки и результат, `pending()` перечисляет незавершённые запросы. Для ручного повтора используется `retry(request_id, expected_attempt)`. Повторный generate возвращает сохранённое состояние. Ошибки содержат только код. Для доставки одного ответа в DM или встречу можно использовать request_id как command_id ответа, отдельный от ID сообщения пользователя.

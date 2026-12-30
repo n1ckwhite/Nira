@@ -64,6 +64,7 @@
         {% if virtual_date %}
         <time datetime="{{ virtual_date }}" title="Виртуальная дата">{{ virtual_date }}</time>
         {% endif %}
+      {% block day_action %}{% endblock %}
       </header>
       <main tabindex="-1">{% block content %}{% endblock %}</main>
     </div>

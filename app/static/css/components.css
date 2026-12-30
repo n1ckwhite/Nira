@@ -214,3 +214,9 @@ button:disabled { cursor: wait; opacity: .7; }
   .calendar-grid > section:last-child { grid-column: 1; grid-row: 2; }
 }
 .calendar-editor h2:not(:first-child) { margin-top: var(--s4); }
+
+.advance-day { flex: none; padding: 0; border: 0; }
+@media (max-width: 480px) {
+  header:has(.advance-day) { flex-wrap: wrap; padding-block: var(--s2); gap: var(--s2); }
+  .advance-day { width: 100%; }
+}

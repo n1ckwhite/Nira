@@ -118,6 +118,7 @@ class ProjectService:
             raise NotFound
         with connect(self.path) as db:
             db.row_factory = Row
+            db.execute("BEGIN")
             return {"projects": repo.projects(db), "virtual_date": repo.virtual_date(db)}
 
     def detail(self, project_id: int, number: int | None = None, *, board: bool = False, listing: bool = False) -> dict:

@@ -32,7 +32,7 @@
 | NIRA-024 | F4 | DONE | Company, roles и employee profiles | NIRA-023, NIRA-017, NIRA-018 | Роли, характеристики, ставки, project membership, сохранение. |
 | NIRA-025 | F4 | DONE | Calendar и shared capacity | NIRA-024 | Отпуска, встречи, overtime, несколько проектов; единицы минут. |
 | NIRA-026 | F4 | DONE | Scenario schema и готовый SaaS | NIRA-025 | Валидируемый versioned JSON, seed, preview, offline instantiation. |
-| NIRA-027 | F4 | TODO | Atomic day runner | NIRA-026 | Идемпотентность, stale day, rollback, restart и snapshot. |
+| NIRA-027 | F4 | DONE | Atomic day runner | NIRA-026 | Идемпотентность, stale day, rollback, restart и snapshot. |
 | NIRA-028 | F4 | TODO | Task execution и quality stages | NIRA-027 | Progress, dependencies, blockers, WIP, DoD и work logs. |
 | NIRA-029 | F4 | TODO | Event rules и consequences | NIRA-028 | Сценарные/случайные/decision events, seed, видимость и разрешение. |
 | NIRA-030 | F4 | TODO | Home и notifications | NIRA-029 | Рабочий день, реальные inbox events, поручения и блокеры; 3-day fixture. |

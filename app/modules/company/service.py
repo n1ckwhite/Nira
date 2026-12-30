@@ -220,3 +220,9 @@ def record_command(db, pid, company, action, command):
     event = projects.audit(db, pid, "company." + action, result)
     repo.record_change(db, projects.WORKSPACE, pid, action, values, event)
     return dict(event_id=event, version=result["version"], employee_id=values.get("employee_id"))
+
+
+def daily_capacity(db, workspace, day, minutes):
+    entries = repo.entries(db, workspace, day, day)
+    return [dict(employee_id=eid, **capacity(minutes, entries.get((day, eid), [])))
+            for eid in repo.active_employees(db, workspace)]

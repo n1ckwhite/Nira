@@ -106,3 +106,8 @@ def set_entry(db, workspace, eid, day, kind, pid, start, minutes):
 
 def bump_version(db, workspace):
     db.execute("UPDATE companies SET version=version+1 WHERE workspace_id=?", (workspace,))
+
+
+def active_employees(db, workspace):
+    return [row[0] for row in db.execute("""SELECT id FROM employees
+                                           WHERE workspace_id=? AND active=1 ORDER BY id""", (workspace,))]

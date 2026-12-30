@@ -6,12 +6,14 @@ from sqlite3 import Row
 from app.db.connection import connect
 from app.db.uow import unit_of_work
 from app.modules.company import repository as company
+from app.modules.company.capacity import default_minutes
 from app.modules.company.schemas import Company
-from app.modules.company.service import record_command
+from app.modules.company.service import calendar_date, daily_capacity, record_command
 from app.modules.projects import repository as projects
 from app.modules.projects.service import NotFound, StaleVersion, create_issue, create_project
 
-from .repository import save_instance
+from . import repository as repo
+from .day import Advance, DayResult, next_workday
 from .scenarios import parse_scenario
 
 SAAS = Path(__file__).resolve().parents[3] / "scenarios" / "saas.json"
@@ -76,5 +78,38 @@ class ScenarioService:
             issues = [create_issue(db, pid, issue).id for issue in scenario.backlog]
             event = projects.audit(db, pid, "scenario.created", dict(schema_version=scenario.schema_version,
                                    seed=scenario.seed, employees=employees, issues=issues))
-            save_instance(db, workspace, pid, scenario, raw, day, event)
+            repo.save_instance(db, workspace, pid, scenario, raw, day, event)
             return pid
+
+
+@dataclass(frozen=True)
+class SimulationService:
+    path: Path
+
+    def advance(self, workspace_id: int, expected_day: str, command_id: str) -> DayResult:
+        command = Advance(workspace_id=workspace_id, expected_day=calendar_date(expected_day),
+                          command_id=command_id)
+        if not self.path.is_file():
+            raise NotFound
+        with unit_of_work(self.path) as db:
+            db.row_factory = Row
+            state = repo.workspace_state(db, workspace_id)
+            if not state or not state["virtual_date"]:
+                raise NotFound
+            prior = repo.previous_run(db, workspace_id, command_id)
+            if prior:
+                if prior["from_day"] != expected_day:
+                    raise StaleVersion
+                return DayResult(**prior)
+            if state["virtual_date"] != expected_day:
+                raise StaleVersion
+
+            overrides = company.workdays(db, workspace_id, expected_day)
+            following = next_workday(command.expected_day, overrides)
+            minutes = overrides.get(expected_day, default_minutes(command.expected_day))
+            available = daily_capacity(db, workspace_id, expected_day, minutes)
+            snapshot = dict(day=expected_day, workday=minutes, capacity=available,
+                            projects=repo.project_snapshot(db, workspace_id))
+            repo.record_day(db, workspace_id, command_id, expected_day, following,
+                            state["state_version"] + 1, rules=1, snapshot=snapshot)
+            return DayResult(**repo.previous_run(db, workspace_id, command_id))

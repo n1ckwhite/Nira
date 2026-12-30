@@ -13,8 +13,9 @@ from app.modules.company.capacity import CapacityError
 from app.modules.company.service import CompanyService, InvalidMembership, KINDS
 from app.modules.planning.domain import InvalidDependency, InvalidPackage
 from app.modules.planning.service import PlanningService
-from app.modules.simulation.service import InvalidScenario, ScenarioService
+from app.modules.simulation.service import InvalidScenario, ScenarioService, SimulationService
 
+from .repository import WORKSPACE
 from .schemas import (
     BacklogEdit, BoardMove, CARDS, IssueComment, IssueCreate, IssueDetails, IssueMove,
     IssueType, Methodology, PokerCard, Priority, ProjectCreate, RequirementKind, ScrumRules, ServiceClass, SprintMember,
@@ -46,6 +47,7 @@ def render(request: Request, project_id: int | None = None, number: int | None =
     service = ProjectService(request.app.state.settings.database_path)
     if project_id is None:
         context = service.overview()
+        context["advance_id"] = token_hex(16)
         page = "projects"
     else:
         context = service.detail(project_id, number)
@@ -733,3 +735,19 @@ def start_saas(request: Request, data: FormData):
     except InvalidScenario:
         return scenario_page(request, 422, "Проверьте форму подтверждения.")
     return created(request, pid)
+
+
+@router.post("/simulation/advance")
+def advance_day(request: Request, data: FormData):
+    if data.keys() != {"expected_day", "command_id"}:
+        return render(request, errors={"day": "Проверьте форму перехода."}, status=422)
+    try:
+        SimulationService(request.app.state.settings.database_path).advance(
+            WORKSPACE, data["expected_day"], data["command_id"])
+    except StaleVersion:
+        return render(request, errors={"day": "День уже закрыт или команда устарела. Проверьте дату."}, status=409)
+    except ValueError:
+        return render(request, errors={"day": "Не удалось закрыть день. Проверьте дату и календарь."}, status=422)
+    if is_partial(request):
+        return render(request)
+    return RedirectResponse("/projects", status_code=303)

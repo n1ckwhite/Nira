@@ -2015,3 +2015,31 @@ async def test_saas_template_change(web, tmp_path, monkeypatch):
     assert (await browser.post(url, data=form)).status_code == 422
     with connect(settings.database_path) as db:
         assert not db.execute("SELECT id FROM projects").fetchall()
+
+
+async def test_day_advance_http(web):
+    browser, token, settings = web
+    url = "/simulation/advance"
+    assert url not in (await browser.get("/projects")).text
+    await browser.post("/scenarios/saas", data=token | await preview_saas(browser))
+    page = (await browser.get("/projects")).text
+    assert url in page and 'name="expected_day" value="2032-05-03"' in page
+    key = re.search('name="command_id" value="([^"]+)"', page)[1]
+    form = dict(expected_day="2032-05-03", command_id=key)
+    assert (await browser.post(url, data=form)).status_code == 403
+    form.update(token)
+    for extra in (dict(workspace_id=1), dict(command_id=""), dict(expected_day="wrong")):
+        invalid = await browser.post(url, data=form | extra, headers=HX)
+        assert invalid.status_code == 422 and 'role="alert"' in invalid.text
+    result = await browser.post(url, data=form, headers=HX)
+    assert result.status_code == 200 and "<html" not in result.text
+    assert 'name="expected_day" value="2032-05-04"' in result.text
+    stale = await browser.post(url, data=form | dict(command_id="other"), headers=HX)
+    assert stale.status_code == 409 and "День уже закрыт" in stale.text
+    async with client(settings) as restarted:
+        # A fresh app has a new CSRF token, but the same persisted command.
+        page = (await restarted.get("/projects")).text
+        form["csrf"] = re.search('name="csrf" value="([^"]+)"', page)[1]
+        retry = await restarted.post(url, data=form)
+        assert retry.status_code == 303 and retry.headers["location"] == "/projects"
+        assert 'datetime="2032-05-04"' in (await restarted.get("/projects")).text

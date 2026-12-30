@@ -284,3 +284,15 @@ html:not(.js) .draft-fallback { display: none; }
   .report-chart text { font-size: var(--title); }
   .report-filters label { flex-basis: 100%; }
 }
+
+.risk-matrix th, .risk-matrix td { text-align: center; }
+.risk-matrix th:first-child { width: 25%; }
+.risk-matrix a { display: block; line-height: var(--control); }
+.risk-matrix a:is(:hover, :focus-visible) { background: var(--selected); }
+@media (max-width: 768px) {
+  .risk-matrix { min-width: 0; }
+  .risk-matrix th, .risk-matrix td { padding: 0; }
+  .risk-matrix th:first-child { white-space: normal; width: 35%; }
+  .risk-matrix td { width: 13%; }
+}
+.risk-title { white-space: normal; min-width: 10rem; }

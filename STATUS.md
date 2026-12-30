@@ -1,5 +1,10 @@
 # Development status — architecture kit v1.4
 
+## F7 in progress (2026-12-30, NIRA-041)
+
+- Migration 027 adds risks and versioned history. The project register and 5×5 matrix support filtering, revision, closure and atomic realisation with a linked backlog task.
+- make check exit 0 (245 tests + repeated smoke). Remaining F7 gates pending.
+
 ## F6 complete (2026-12-30, NIRA-040)
 
 - Read-only MetricsService.report returns versioned project and sprint snapshots by virtual day. Uses existing history and frozen sprint snapshots. No new migration.

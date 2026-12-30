@@ -1,0 +1,60 @@
+{% set target = base ~ '/' ~ current.id if current else base %}
+{% set save = target ~ '/edit' if current else base %}
+{% macro tokens() %}
+<input type="hidden" name="csrf" value="{{ csrf }}">
+{% if current %}<input type="hidden" name="expected_version" value="{{ current.version }}">{% endif %}
+{% endmacro %}
+{% if partial %}
+<dialog class="issue-drawer" aria-label="Карточка риска" data-number="risk-{{ current.id if current else 'new' }}">
+  <button class="secondary" type="button" data-close-drawer autofocus>Закрыть</button>
+{% else %}
+<section id="risk"><a href="{{ base }}?{{ query }}">К списку</a>
+{% endif %}
+<h2>{{ 'Новый риск' if new else current.title }}</h2>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if current %}
+<p>{{ statuses[current.status] }} · {{ current.owner }} · Балл {{ current.score }} ({{ current.probability }} × {{ current.impact }})</p>
+{% if current.number %}<p>Связанная задача <a href="/projects/{{ project.id }}/issues/{{ current.number }}">{{ project.key }}-{{ current.number }}</a></p>{% endif %}
+{% endif %}
+{% if new or current.status == 'open' %}
+{% if members %}
+<form action="{{ save }}" method="post" hx-post="{{ save }}" hx-disabled-elt="find button">
+  {{ tokens() }}
+  <label>Название риска<input name="title" value="{{ values.title }}" required maxlength="200"></label>
+  <label>Владелец<select name="owner_id" required><option value="">Выберите участника</option>
+  {% for m in members %}<option value="{{ m.id }}"{% if values.owner_id|string == m.id|string %} selected{% endif %}>{{ m.name }} · №{{ m.id }}</option>{% endfor %}
+  </select></label>
+  {% for field,label in [('probability','Вероятность'),('impact','Влияние')] %}
+  <label>{{ label }} (1–5)<input type="number" min="1" max="5" required name="{{ field }}" value="{{ values[field] }}"></label>
+  {% endfor %}
+  <label>Стратегия<select name="strategy" required><option value="">Выберите стратегию</option>
+    {% for key,name in strategies.items() %}<option value="{{ key }}"{% if values.strategy == key %} selected{% endif %}>{{ name }}</option>{% endfor %}
+  </select></label>
+  {% for field,label in [('trigger','Триггер'),('mitigation','Меры снижения риска'),('contingency','План действий при реализации')] %}
+  <label>{{ label }}<textarea required maxlength="1000" name="{{ field }}">{{ values[field] }}</textarea></label>
+  {% endfor %}
+  <button>{{ 'Зарегистрировать риск' if new else 'Сохранить изменения' }}</button>
+</form>
+{% else %}<p>Для назначения владельца <a href="/projects/{{ project.id }}/team">добавьте участника в команду</a>.</p>{% endif %}
+{% if current %}
+<h3>Действия с сохранённой версией</h3>
+{% for action,label in [('realise','Риск реализовался · создать задачу'),('close','Закрыть без реализации')] %}
+<form class="sprint-action" action="{{ target }}/{{ action }}" method="post" hx-post="{{ target }}/{{ action }}" hx-disabled-elt="find button">
+  {{ tokens() }}<button class="secondary">{{ label }}</button>
+</form>
+{% endfor %}
+{% endif %}
+{% endif %}
+{% if current %}
+<h3>История</h3>
+{% for h in history|reverse %}
+{% set s = h.snapshot %}
+<details{% if loop.first %} open{% endif %}>
+  <summary>{{ h.virtual_date }} · v{{ h.version }} · {{ statuses[h.status] }}</summary>
+  <p>{{ s.title }} · {{ s.owner }} · {{ s.probability }} × {{ s.impact }} = {{ s.score }}</p>
+  <p>Триггер · {{ s.trigger }}</p><p>{{ strategies[s.strategy] }} · {{ s.mitigation }}</p>
+  <p>План действий · {{ s.contingency }}</p>
+</details>
+{% endfor %}
+{% endif %}
+{% if partial %}</dialog>{% else %}</section>{% endif %}

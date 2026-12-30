@@ -1,7 +1,6 @@
 # Latest checkpoint
 
-- 2026-12-30 · task/NIRA-040 based on local task/NIRA-039 (93be719), local only, no push. NIRA-040 DONE, F6 complete.
-- GET /projects/{project_id}/reports in app/modules/projects/routes.py, app/modules/metrics/reports.py, app/templates/pages/reports.html and components/flow_report.html. Project flow or Scrum/Scrumban sprint, 14 days by default, 366 maximum. See docs/METRICS.md.
-- Review fix in reports.py and pages/reports.html clarifies Velocity eligibility and combines coincident Burnup/Burndown markers with both labels.
-- tests/test_metric_history.py exit 0 (15). make check exit 0 (240 + repeated smoke). Chrome headless static one-day sprint fixture in both themes. FastAPI telemetry deprecation warning. Astra and Python 3.10 unverified.
-- No local blocker. Next NIRA-041 risk register and matrix.
+- 2026-12-30 · task/NIRA-041 based on local task/NIRA-040 (ed0dfd7), local only, no push. NIRA-041 DONE, F7 in progress.
+- Migration 027, app/modules/management/, app/templates/pages/risks.html and components/risk.html. Project → Риски. Active team member required to register or revise. Realisation creates one linked Task in the same transaction. See docs/METRICS.md.
+- tests/test_risks.py and three affected upgrade tests exit 0 (8). make check exit 0 (245 + repeated smoke). Chrome headless on temporary data, 1280px light and 390px dark, matrix filtering, Escape focus, registration, realisation and issue navigation. FastAPI telemetry deprecation warning. Astra and Python 3.10 unverified.
+- No local blocker. Next NIRA-042 budget and resource views.

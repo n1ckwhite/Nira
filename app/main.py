@@ -14,6 +14,7 @@ from app.integrations.llm.service import LLMService
 from app.modules.communication.meeting_routes import router as meeting_router
 from app.modules.communication.proposal_routes import router as proposal_router
 from app.modules.communication.routes import router as inbox_router
+from app.modules.management.routes import router as risk_router
 from app.modules.projects.routes import router
 from app.modules.projects.service import NotFound
 
@@ -32,6 +33,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     application.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"))
     application.include_router(router)
+    application.include_router(risk_router)
     application.include_router(inbox_router)
     application.include_router(meeting_router)
     application.include_router(proposal_router)

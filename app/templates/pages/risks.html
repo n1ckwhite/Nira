@@ -1,0 +1,71 @@
+{% extends "layouts/base.html" %}
+{% set base = '/projects/' ~ project.id ~ '/risks' %}
+{% block title %}Риски{% endblock %}
+{% macro link(id, title) %}
+{% set url = base ~ '?' ~ query ~ '&risk=' ~ id %}
+<a href="{{ url }}#risk" data-issue="risk-{{ id }}" hx-get="{{ url }}" hx-push-url="false">{{ title }}</a>
+{% endmacro %}
+{% block content %}
+<div class="backlog-heading">
+  <h1>Риски · {{ project.key }}</h1>{{ link('new', '+ Риск') }}
+</div>
+<nav class="inbox-filters" aria-label="Выбор проекта">
+  {% for p in projects %}
+  <a href="/projects/{{ p.id }}/risks"{% if project.id == p.id %} aria-current="page"{% endif %}>{{ p.key }} · {{ p.name }}</a>
+  {% endfor %}
+</nav>
+<nav class="inbox-filters" aria-label="Вид рисков">
+  {% for key, name in [('register','Реестр'),('matrix','Матрица 5 × 5')] %}
+  <a href="{{ base }}?view={{ key }}{% if common %}&amp;{{ common }}{% endif %}"{% if view == key %} aria-current="page"{% endif %}>{{ name }}</a>
+  {% endfor %}
+</nav>
+<form class="report-filters" method="get" action="{{ base }}">
+  <input type="hidden" name="view" value="{{ view }}">
+  {% for field, label, options in [('owner','Владелец',owners.items()),('status','Статус',statuses.items())] %}
+  <label>{{ label }}<select name="{{ field }}"><option value="">Все</option>
+    {% for key, text in options %}<option value="{{ key }}"{% if filters.get(field) == key|string %} selected{% endif %}>{{ text }}{% if field == 'owner' %} · №{{ key }}{% endif %}</option>{% endfor %}
+  </select></label>
+  {% endfor %}
+  <label>Балл<select name="score"><option value="">Все</option>
+    {% for score in scores %}<option{% if filters.score == score|string %} selected{% endif %}>{{ score }}</option>{% endfor %}
+  </select></label>
+  {% for k in ('probability','impact') if k in filters %}<input type="hidden" name="{{ k }}" value="{{ filters[k] }}">{% endfor %}
+  <button>Применить</button><a href="{{ base }}?view={{ view }}">Сбросить</a>
+</form>
+<p>Балл = вероятность × влияние. Чем выше балл, тем выше приоритет риска.</p>
+{% if error and not (current or new) %}<p role="alert">{{ error }}</p>{% endif %}
+{% if not risks %}<p>Нет зарегистрированных рисков.</p>{% endif %}
+{% if view == 'matrix' %}
+<section tabindex="0" aria-label="Матрица рисков">
+  <h2>Матрица рисков</h2>
+  <p>Выберите число рисков в ячейке, чтобы открыть их в реестре.</p>
+  <table class="risk-matrix">
+    <thead><tr><th scope="col">Вероятность ↓</th><th colspan="5" scope="colgroup">Влияние →</th></tr>
+      <tr><th>От 1 до 5</th>{% for i in range(1,6) %}<th scope="col">{{ i }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for p in range(5,0,-1) %}
+      <tr><th scope="row">{{ p }}</th>
+      {% for i in range(1,6) %}
+        <td><a href="{{ base }}?probability={{ p }}&amp;impact={{ i }}{% if common %}&amp;{{ common }}{% endif %}"
+          aria-label="Вероятность {{ p }}, влияние {{ i }}, рисков {{ cells[p,i] }}" data-cell="{{ p }}-{{ i }}">{{ cells[p,i] }}</a></td>
+      {% endfor %}</tr>
+    {% endfor %}</tbody>
+  </table>
+</section>
+{% else %}
+{% if filters.probability or filters.impact %}
+<p>Вероятность {{ filters.probability or 'любая' }} · Влияние {{ filters.impact or 'любое' }} ·
+<a href="{{ base }}?view=matrix{% if common %}&amp;{{ common }}{% endif %}">К матрице</a></p>
+{% endif %}
+{% if rows %}
+<section tabindex="0" aria-label="Реестр рисков">
+<table><thead><tr><th>Риск</th><th>Вероятность (1–5)</th><th>Влияние (1–5)</th><th>Балл</th><th>Владелец</th><th>Статус</th></tr></thead>
+<tbody>{% for r in rows %}
+<tr><th scope="row" class="risk-title">{{ link(r.id, r.title) }}</th><td>{{ r.probability }}</td><td>{{ r.impact }}</td>
+<td><strong>{{ r.score }}</strong></td><td>{{ r.owner }}{% if r.left_event %} · вне команды{% endif %}</td>
+<td>{{ statuses[r.status] }}{% if r.number %} · <a href="/projects/{{ project.id }}/issues/{{ r.number }}">{{ project.key }}-{{ r.number }}</a>{% endif %}</td></tr>
+{% endfor %}</tbody></table>
+</section>
+{% elif risks %}<p>Нет рисков по выбранным фильтрам.</p>{% endif %}
+{% endif %}
+{% if new or current %}{% include 'components/risk.html' %}{% endif %}
+{% endblock %}

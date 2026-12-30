@@ -1340,3 +1340,30 @@ async def test_cpm_upgrade_and_shared_issue_dependencies(tmp_path):
             **token, "expected_version": 5, "issue_id": 1})).status_code == 409
         page = await browser.get(url)
         assert "PM-3 → PM-2 · FS +2" in page.text and "PM-1 → PM-2" not in page.text
+
+
+async def test_cpm_remove_independent_issue_with_missing_linked_duration(web):
+    browser, token, _ = web
+    await browser.post("/projects", data=token | PROJECT)
+    for title in ("A", "B", "C"):
+        await browser.post("/projects/1/issues", data=token | ISSUE | {"title": title})
+    details = dict(expected_version=1, title="B", description="", priority="Low", acceptance_criteria="",
+                   labels="", parent_id="", predecessors="1", start_date="", due_date="")
+    assert (await browser.post("/projects/1/issues/2/details", data=token | details)).status_code == 303
+    url = "/projects/1/cpm"
+    for version, issue_id in ((2, 1), (3, 3)):
+        response = await browser.post(url + "/duration", data={
+            **token, "expected_version": version, "issue_id": issue_id, "days": 0})
+        assert response.status_code == 303
+
+    page = await browser.get(url)
+    assert "задайте длительность связанных задач · PM-2" in page.text
+    assert "Срок плана" not in page.text and "Исключить PM-3" in page.text
+    hx = {"HX-Request": "true"}
+    data = token | {"expected_version": 4}
+    blocked = await browser.post(url + "/remove", headers=hx, data=data | {"issue_id": 1})
+    assert blocked.status_code == 422 and "Исключить PM-3" in blocked.text
+    removed = await browser.post(url + "/remove", headers=hx, data=data | {"issue_id": 3})
+    assert removed.status_code == 200 and "Исключить PM-3" not in removed.text
+    assert "PM-1 → PM-2" in removed.text and "Срок плана" not in removed.text
+    assert "Исключить PM-3" not in (await browser.get(url)).text

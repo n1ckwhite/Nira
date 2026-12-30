@@ -33,21 +33,29 @@
   {% for path in paths[:20] %}<p>{% for i in path %}{{ key(i) }}{% if not loop.last %} → {% endif %}{% endfor %}</p>{% endfor %}
   {% if paths|length > 20 %}<p>Показаны первые 20 путей. Все критические связи отмечены ниже.</p>{% endif %}
   <p>ES и EF — ранние начало и конец, LS и LF — поздние. Резерв равен LS − ES. Нулевой резерв означает критическую задачу.</p>
+  {% elif issues %}<p>План пуст. Задайте длительность первой задачи.</p>
+  {% else %}<p>В проекте нет задач. Создайте задачу в обзоре проекта.</p>{% endif %}
+  {% if scheduled %}
   <table class="cpm-table">
-    <thead><tr><th>Задача</th><th>Дни</th><th>ES</th><th>EF</th><th>LS</th><th>LF</th><th>Резерв</th><th>План</th></tr></thead>
+    <thead><tr><th>Задача</th><th>Дни</th>
+      {% if times %}<th>ES</th><th>EF</th><th>LS</th><th>LF</th><th>Резерв</th>{% endif %}
+      <th>План</th></tr></thead>
     <tbody>
-    {% for i, t in times.items() %}
+    {% for i in times or scheduled %}
     <tr>
       <th scope="row"><a href="/projects/{{ project.id }}/issues/{{ issues[i].number }}">{{ key(i) }}</a> · {{ issues[i].title }}</th>
-      <td>{{ issues[i].days or 'Веха' }}</td><td>{{ t.es }}</td><td>{{ t.ef }}</td><td>{{ t.ls }}</td><td>{{ t.lf }}</td>
+      <td>{{ scheduled[i] or 'Веха' }}</td>
+      {% if times %}
+      {% set t = times[i] %}
+      <td>{{ t.es }}</td><td>{{ t.ef }}</td><td>{{ t.ls }}</td><td>{{ t.lf }}</td>
       <td>{{ t.float }}{% if not t.float %} <span class="badge">Критическая</span>{% endif %}</td>
+      {% endif %}
       <td>{% call command('remove', 'Исключить ' ~ key(i)) %}<input type="hidden" name="issue_id" value="{{ i }}">{% endcall %}</td>
     </tr>
     {% endfor %}
     </tbody>
   </table>
-  {% elif issues %}<p>План пуст. Задайте длительность первой задачи.</p>
-  {% else %}<p>В проекте нет задач. Создайте задачу в обзоре проекта.</p>{% endif %}
+  {% endif %}
 </section>
 {% if issues %}
 <div class="columns">

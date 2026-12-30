@@ -296,7 +296,7 @@ def plan_work(request: Request, project_id: str, number: str, data: FormData):
     except (ValidationError, InvalidMove):
         return render(request, pid, num, data=data, status=422, errors={
             "work": "Проверьте минуты и роли. Разработчик и ревьюер должны быть разными участниками проекта. "
-                    "Оценка начатого этапа фиксирована."})
+                    "Ревьюер не может проверять свою работу в текущем цикле. Оценка начатого этапа фиксирована."})
     except StaleVersion:
         return render(request, pid, num, errors={"work": "Задача изменилась. Показаны актуальные данные."},
                       status=409)

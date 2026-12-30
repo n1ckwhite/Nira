@@ -2,8 +2,8 @@
 
 ## F4 in progress (2026-12-30, NIRA-028)
 
-- Migration 021 and day rules v3 add team plans, development, review, QA, capacity sharing, work logs and cost. Events and notifications remain pending.
-- make check exit 0 (129 tests + repeated smoke). Chrome checked HTMX plan submission and team filters at 1200px light and 390px dark. Astra and Python 3.10 unverified.
+- Migration 021 and day rules v3 add team plans, development, review, QA, capacity sharing, work logs and cost. Day rules v4 prevent self-review within a work cycle and retry deferred WIP transitions at day close. Events and notifications remain pending.
+- make check exit 0 (132 tests + repeated smoke). Chrome checked HTMX plan submission and team filters at 1200px light and 390px dark. Astra and Python 3.10 unverified.
 
 ### NIRA-027
 

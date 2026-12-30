@@ -27,12 +27,24 @@ def details(db, issue):
                                    ON e.id=l.employee_id WHERE issue_id=? ORDER BY day DESC""", (iid,)).fetchall())
 
 
+def developed_in_cycle(db, iid, employee_id):
+    return db.execute("""
+        SELECT 1 FROM issue_work_logs
+        WHERE issue_id=? AND stage='in_progress' AND employee_id=?
+          AND event_id > COALESCE((
+              SELECT max(event_id) FROM issue_status_history
+              WHERE issue_id=? AND new_status='in_progress'
+          ), 0)
+        LIMIT 1""", (iid, employee_id, iid)).fetchone() is not None
+
+
 def save(db, issue, data):
     pid, iid = issue["project_id"], issue["id"]
     members = {person["id"]: person["role"] for person in team(db, pid)}
     existing = stages(db, iid)
     if (issue["type"] == "Epic" or issue["category"] in ("done", "cancelled")
             or issue["assignee"] or data.developer == data.reviewer
+            or developed_in_cycle(db, iid, data.reviewer)
             or (not existing and issue["code"] in ("code_review", "qa"))):
         return False
     for stage, (who, estimate, _, roles) in STAGES.items():

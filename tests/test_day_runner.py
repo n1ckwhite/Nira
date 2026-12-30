@@ -161,7 +161,7 @@ def test_day_overtime_opens_nonworking_date_without_changing_regular_hours(path)
     company.schedule(1, "2032-05-09", 2, "overtime", dict(expected_version=8, minutes=0))
     advance = SimulationService(path).advance
     friday = advance(1, "2032-05-07", "fri")
-    assert friday.to_day == saturday and friday.rules_version == 3
+    assert friday.to_day == saturday and friday.rules_version == 4
     result = advance(1, saturday, "sat")
     assert result.to_day == "2032-05-10"
     with connect(path) as db:
@@ -288,3 +288,65 @@ def test_execution_full_review_lane_waits_without_extra_charges(path):
     advance(1, day, "released")
     second = project.detail(1, 2)["issues"][0]
     assert second["code"] == "code_review" and len(second["work"]["logs"]) == 1
+
+
+def test_execution_rejects_self_review_only_in_current_cycle(path):
+    from app.modules.projects.schemas import IssueMove, WorkPlan
+    from app.modules.projects.service import InvalidMove, IssueService
+
+    plan(path, minutes=60)
+    day = SimulationService(path).advance(1, DAY, "develop").to_day
+    service = IssueService(path)
+    project = ProjectService(path)
+    issue = project.detail(1, 1)["issues"][0]
+    swapped = WorkPlan(expected_version=issue["version"], developer=2, reviewer=1, tester=3,
+                       development=60, review=95, qa=104)
+    with pytest.raises(InvalidMove):
+        service.plan_work(1, 1, swapped)
+    assert project.detail(1, 1)["issues"][0]["work"]["stages"] == issue["work"]["stages"]
+
+    service.move(1, 1, IssueMove(target="in_progress", expected_version=issue["version"]))
+    service.plan_work(1, 1, swapped.model_copy(update={"expected_version": issue["version"] + 1}))
+    day = SimulationService(path).advance(1, day, "rework").to_day
+    SimulationService(path).advance(1, day, "review")
+    with connect(path) as db:
+        assert db.execute("SELECT stage,employee_id FROM issue_work_logs ORDER BY day").fetchall() == [
+            ("in_progress", 1), ("in_progress", 2), ("code_review", 1)]
+
+
+def test_execution_skips_self_review_in_existing_plan(path):
+    plan(path, minutes=60)
+    advance = SimulationService(path).advance
+    day = advance(1, DAY, "develop").to_day
+    with connect(path) as db:
+        # A plan saved under v3 after swapping developer and reviewer.
+        db.execute("""UPDATE issue_stages SET employee_id=CASE stage WHEN 'in_progress' THEN 2 ELSE 1 END
+                      WHERE issue_id=1 AND stage!='qa'""")
+    advance(1, day, "review")
+    issue = ProjectService(path).detail(1, 1)["issues"][0]
+    assert issue["code"] == "code_review"
+    assert len(issue["work"]["logs"]) == 1
+
+
+def test_execution_retries_wip_after_lower_ranked_issue_leaves(path):
+    from app.modules.projects.schemas import WorkPlan
+    from app.modules.projects.service import IssueService
+
+    plan(path, 2, minutes=60)
+    IssueService(path).plan_work(1, 2, WorkPlan(expected_version=3, developer=1, reviewer=2, tester=3,
+                                              development=60, review=500, qa=104))
+    with connect(path) as db:
+        db.execute("UPDATE workflow_states SET wip_limit=1 WHERE code='code_review'")
+    advance = SimulationService(path).advance
+    day = advance(1, DAY, "start").to_day
+    plan(path, 1, minutes=60)
+    day = advance(1, day, "full").to_day
+    project = ProjectService(path)
+    assert project.detail(1, 1)["issues"][0]["code"] == "in_progress"
+    result = advance(1, day, "released")
+    assert advance(1, day, "released") == result
+    assert project.detail(1, 2)["issues"][0]["code"] == "qa"
+    first = project.detail(1, 1)["issues"][0]
+    assert first["code"] == "code_review"
+    assert first["work"]["stages"]["code_review"]["remaining"] == 95
+    assert len(first["work"]["logs"]) == 1

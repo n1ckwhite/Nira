@@ -114,5 +114,5 @@ class SimulationService:
             snapshot = dict(day=expected_day, workday=minutes, capacity=available,
                             projects=repo.project_snapshot(db, workspace_id))
             repo.record_day(db, workspace_id, command_id, expected_day, following,
-                            state["state_version"] + 1, rules=3, snapshot=snapshot)
+                            state["state_version"] + 1, rules=4, snapshot=snapshot)
             return DayResult(**repo.previous_run(db, workspace_id, command_id))

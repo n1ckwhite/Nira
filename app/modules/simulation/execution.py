@@ -1,4 +1,4 @@
-"""One pass over the opening queue. New stages can consume time only tomorrow."""
+"""One work pass followed by retries for deferred transitions. New stages can consume time only tomorrow."""
 import json
 
 from app.modules.projects import repository as projects, work
@@ -75,11 +75,15 @@ def execute(db, workspace, day, capacity):
     reserved = {(eid, pid): minutes for eid, pid, minutes in db.execute("""
         SELECT employee_id,project_id,minutes FROM capacity_entries
         WHERE workspace_id=? AND day=? AND kind='allocation'""", (workspace, day))}
+    deferred = []
     for item in queue(db, workspace, day):
         eid, pid, iid = item["employee_id"], item["project_id"], item["id"]
+        if item["stage"] == "code_review" and work.developed_in_cycle(db, iid, eid):
+            continue  # Plans saved before v4 may assign a contributor to review.
         remaining = item["remaining"]
         if not remaining:
-            transition(db, item, day)
+            if not transition(db, item, day):
+                deferred.append(item)
             continue
         budget = reserved.get((eid, pid), 0)
         factor = item["productivity"] * item["fatigue"] * item["context"]
@@ -104,5 +108,12 @@ def execute(db, workspace, day, capacity):
                                                             progress=progress, remaining=remaining-progress))
         db.execute("INSERT INTO issue_work_logs VALUES (?,?,?,?,?,?,?,?,?,?)",
                    (workspace, iid, stage, eid, day, minutes, progress, rate, cost, log))
-        if progress == remaining:
-            transition(db, item, day)
+        if progress == remaining and not transition(db, item, day):
+            deferred.append(item)
+
+    # Release downstream slots first, preserving queue order within each stage.
+    # Only retry transitions, never spend time on a newly entered stage.
+    for stage in ("code_review", "in_progress"):
+        for item in deferred:
+            if item["code"] == stage:
+                transition(db, item, day)

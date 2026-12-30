@@ -487,6 +487,8 @@ def wbs_page(request, pid, selected=None, status=200, error=None, values=None):
             context["current"] = retry
         else:
             values = {}
+    if status == 409:
+        values = {}
     context.update(partial=is_partial(request), page="wbs", csrf=request.app.state.csrf,
                    error=error, values=values or {}, errors={})
     return templates.TemplateResponse(request=request, name="pages/wbs.html", context=context,
@@ -502,9 +504,11 @@ def wbs(request: Request, project_id: str, node: str | None = None):
 def wbs_command(request: Request, project_id: str, action: str, data: FormData):
     pid = identifier(project_id)
     try:
-        selected = PlanningService(request.app.state.settings.database_path).apply(pid, action, data)
+        # For add, node_id identifies the open panel, not the new package or its parent.
+        command = {k: v for k, v in data.items() if k != "node_id"} if action == "add" else data
+        selected = PlanningService(request.app.state.settings.database_path).apply(pid, action, command)
     except StaleVersion:
-        return wbs_page(request, pid, status=409, error="План изменился. Проверьте текущую версию.")
+        return wbs_page(request, pid, status=409, values=data, error="План изменился. Проверьте текущую версию.")
     except (ValidationError, InvalidPackage) as exc:
         error = str(exc) if isinstance(exc, InvalidPackage) else "Проверьте название и целые значения полей."
         return wbs_page(request, pid, status=422, error=error, values=dict(data, action=action))

@@ -1222,3 +1222,27 @@ async def test_wbs_project_scope_unique_links_and_rollback(web):
     assert (await browser.post(url + "/unlink", data=link | {"node_id": 3})).status_code == 422
     assert (await browser.post(url + "/unlink", data=link)).status_code == 303
     assert 'href="/projects/1/issues/1"' not in (await browser.get(url)).text
+
+
+@pytest.mark.parametrize("headers", [{}, {"HX-Request": "true"}])
+async def test_wbs_conflict_keeps_selected_package_and_latest_estimate(web, headers):
+    browser, token, _ = web
+    await browser.post("/projects", data={**token, **PROJECT})
+    url = "/projects/1/wbs"
+    for version, title in enumerate(("Первый", "Второй"), 1):
+        response = await browser.post(url + "/add", data={
+            **token, "expected_version": version, "title": title, "parent_id": ""})
+        assert response.status_code == 303
+
+    fields = {**token, "expected_version": 3, "node_id": 2}
+    page = await browser.get(url + "?node=2")
+    add_form = page.text.split('action="/projects/1/wbs/add"', 1)[1].split("</form>", 1)[0]
+    assert 'name="node_id" value="2"' in add_form
+    assert (await browser.post(url + "/expert", data=fields | {"minutes": 45})).status_code == 303
+    for action, inputs in [("expert", {"minutes": 90}), ("add", {"title": "Новый", "parent_id": ""})]:
+        conflict = await browser.post(url + "/" + action, headers=headers, data=fields | inputs)
+        assert conflict.status_code == 409
+        assert "<h2>2 · Второй</h2>" in conflict.text
+        assert 'name="node_id" value="2"' in conflict.text
+        assert 'name="expected_version" value="4"' in conflict.text
+        assert 'name="minutes" value="45"' in conflict.text

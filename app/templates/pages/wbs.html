@@ -6,7 +6,7 @@
 <form method="post" class="sprint-action" action="{{ base }}/{{ action }}" hx-post="{{ base }}/{{ action }}" hx-disabled-elt="find button">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="expected_version" value="{{ project.version }}">
-  {% if action != 'add' %}<input type="hidden" name="node_id" value="{{ current.id }}">{% endif %}
+  {% if current %}<input type="hidden" name="node_id" value="{{ current.id }}">{% endif %}
   {{ caller() }}
   <button>{{ label }}</button>
 </form>

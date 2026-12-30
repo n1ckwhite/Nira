@@ -146,3 +146,24 @@ def test_resolution_order_survives_restart_and_duplicate_answer(tmp_path, monkey
     assert [e["message"] for e in page["decisions"]] == ["fourth", "third"]
     assert [e["message"] for e in page["events"]] == ["first", "second"]
     assert ProjectService(path).overview()["events"] == page["decisions"] + page["events"]
+
+
+def test_inbox_rejects_hidden_and_future_events(tmp_path, monkeypatch):
+    from app.modules.communication.service import ConversationService
+    from app.modules.projects.service import NotFound
+
+    path = instance(tmp_path, monkeypatch, [NOTICE, NOTICE | dict(id="secret", visibility="hidden")])
+    service.SimulationService(path).advance(1, DAY, "inbox")
+    inbox = ConversationService(path)
+    with connect(path) as db:
+        hidden = db.execute("SELECT event_id FROM simulation_events WHERE visibility='hidden'").fetchone()[0]
+        visible = db.execute("SELECT event_id FROM simulation_events WHERE visibility='visible'").fetchone()[0]
+        assert [i["event_id"] for i in inbox.inbox()["entries"]] == [visible]
+        db.execute("UPDATE workspaces SET virtual_date='2032-05-02' WHERE id=1")
+        assert not inbox.inbox()["entries"]
+        for event in (visible, hidden):
+            with pytest.raises(NotFound):
+                inbox.inbox(event=event)
+            with pytest.raises(NotFound):
+                inbox.read_event(event)
+        assert not db.execute("SELECT 1 FROM notification_reads").fetchall()

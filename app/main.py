@@ -9,6 +9,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.config import Settings
 from app.core.forms import FormError, is_partial
+from app.modules.communication.routes import router as inbox_router
 from app.modules.projects.routes import router
 from app.modules.projects.service import NotFound
 
@@ -21,6 +22,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     application.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"))
     application.include_router(router)
+    application.include_router(inbox_router)
 
     @application.exception_handler(FormError)
     @application.exception_handler(NotFound)

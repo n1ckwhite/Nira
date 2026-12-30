@@ -344,7 +344,7 @@ BACKLOG = "/projects/1/backlog"
 async def backlog(web):
     browser, token, settings = web
     await browser.post("/projects", data={**token, **PROJECT})
-    for title, kind in [("Запуск", "Epic"), ("Вход", "Story"), ("Сбой", "Bug")]:
+    for title, kind in [("Запуск", "Epic"), ("Вход в систему", "Story"), ("Сбой", "Bug")]:
         await browser.post("/projects/1/issues", data={**token, **ISSUE, "title": title, "type": kind})
     return browser, {**token, "expected_version": "1", "rank": "1", "priority": "High",
                      "epic_id": "1", "sp": "0", "hours": "1,5"}, settings
@@ -354,7 +354,7 @@ async def test_backlog_rank_estimates_filter_restart(backlog):
     browser, data, settings = backlog
     saved = await browser.post(BACKLOG + "/3?type=Bug", data=data, headers=HX)
     assert saved.status_code == 200 and "<html" not in saved.text
-    assert "Сбой" in saved.text and "Вход" not in saved.text
+    assert "Сбой" in saved.text and "Вход в систему" not in saved.text
     assert saved.headers["HX-Replace-Url"] == BACKLOG + "?type=Bug"
     async with client(settings) as restarted:
         page = await restarted.get(BACKLOG)
@@ -437,13 +437,13 @@ async def test_board_workflow_filters_and_moves(backlog):
     moved = await browser.post(url, data=form, headers=HX)
     assert moved.status_code == 200 and "<html" not in moved.text
     assert moved.headers["HX-Replace-Url"] == BOARD + "?type=Bug"
-    assert "Сбой" in moved.text and "Вход" not in moved.text
+    assert "Сбой" in moved.text and "Вход в систему" not in moved.text
     assert (await browser.post(url, data=form, headers=HX)).status_code == 409
     blocked = await browser.post(url, data=dict(form, target="block", reason="<wait>", expected_version="2"))
     assert blocked.status_code == 303 and blocked.headers["location"] == BOARD + "?type=Bug"
     async with client(settings) as restarted:
         page = await restarted.get(BOARD + "?blocked=1")
-        assert "&lt;wait&gt;" in page.text and "Вход" not in page.text
+        assert "&lt;wait&gt;" in page.text and "Вход в систему" not in page.text
         assert "Снять блокировку" in page.text and "WIP проекта · 0" in page.text
     assert (await browser.post(url, data=dict(form, expected_version="3", target="in_progress"))).status_code == 422
 
@@ -468,7 +468,7 @@ async def test_board_limit_blocks_all_entry_points_and_counts_hidden_work(backlo
         rejected = await browser.post(path, data=start, headers=HX)
         assert rejected.status_code == 409 and "Достигнут лимит WIP" in rejected.text
     page = await browser.get(BOARD + "?type=Bug")
-    assert "Вход" not in page.text and "WIP проекта · 1" in page.text and "WIP 1 / 1" in page.text
+    assert "Вход в систему" not in page.text and "WIP проекта · 1" in page.text and "WIP 1 / 1" in page.text
     with connect(settings.database_path) as db:
         assert db.execute("SELECT version FROM issues WHERE number=3").fetchone() == (2,)
         assert db.execute("SELECT count(*) FROM issue_change_history WHERE issue_id=3").fetchone() == (2,)
@@ -2268,3 +2268,115 @@ async def test_home_empty_and_three_days(web):
         assert db.execute("SELECT COUNT(*) FROM simulation_day_runs").fetchone() == (3,)
         assert db.execute("SELECT issue_id, minutes, cost_kopecks FROM issue_work_logs ORDER BY day").fetchall() == [
             (1, 420, 1260000), (1, 100, 266667), (1, 100, 316667)]
+
+
+async def test_inbox_dm_order_scope_read_and_restart(web):
+    from app.modules.communication.service import ConversationService
+    from app.modules.projects.service import NotFound
+
+    browser, token, settings = web
+    assert "Сообщений пока нет" in (await browser.get("/inbox")).text
+    await calendar_setup(browser, token, settings)
+    service = ConversationService(settings.database_path)
+    url = "/inbox?project=1&employee=1"
+    form = token | dict(body="  Привет <script>  ", command_id="a" * 32)
+    assert (await browser.post("/inbox/send?project=1&employee=1", data={"body": "test"})).status_code == 403
+    send = "/inbox/send?project=1&employee=1"
+    for extra in (dict(body=" "), dict(body="x"*4001), dict(speaker="1"), dict(command_id="")):
+        assert (await browser.post(send, data=form | extra, headers=HX)).status_code == 422
+    assert (await browser.post(send, data=form)).headers["location"] == url
+    retry = await browser.post(send, data=form, headers=HX)
+    assert retry.headers["HX-Replace-Url"] == url and "&lt;script&gt;" in retry.text
+    assert (await browser.post(send, data=form | dict(body="Другое"))).status_code == 409
+    assert "Привет" not in (await browser.get("/inbox?project=2&employee=1")).text.split('id="thread"')[-1]
+    assert (await browser.get("/inbox?project=1&employee=99")).status_code == 404
+    with pytest.raises(NotFound):
+        service.receive(1, 1, 2, "Ответ", "b"*32)
+    service.receive(1, 1, 1, "Ответ один", "b"*32)
+    page = await browser.get(url)
+    assert page.text.index("Привет") < page.text.index("Ответ один", page.text.index('id="thread"'))
+    service.receive(1, 1, 1, "Ответ два", "c"*32)
+    read = "/inbox/read?project=1&employee=1"
+    assert (await browser.post(read, data=token | dict(through="99"))).status_code == 422
+    marked = await browser.post(read, data=token | dict(through="2", body="Мой черновик"), headers=HX)
+    assert marked.status_code == 200 and "Мой черновик</textarea>" in marked.text
+    async with client(settings) as restarted:
+        unread = await restarted.get("/inbox?filter=unread")
+        assert "Непрочитано · 1" in unread.text
+        assert "Ответ два" in (await restarted.get(url)).text
+    await browser.post(read, data=token | dict(through="3"))
+    assert "Сообщений пока нет" in (await browser.get("/inbox?filter=unread")).text
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT seq FROM messages ORDER BY seq").fetchall() == [(1,), (2,), (3,)]
+        assert db.execute("SELECT COUNT(*) FROM conversation_participants").fetchone() == (2,)
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+
+async def test_inbox_system_read_is_separate_from_decision(web):
+    from app.modules.simulation.service import SimulationService
+
+    browser, token, settings = web
+    await browser.post("/scenarios/saas", data=token | await preview_saas(browser))
+    sim = SimulationService(settings.database_path)
+    sim.advance(1, "2032-05-03", "inbox")
+    event = sim.home()["decisions"][0]["event_id"]
+    assert "Владелец продукта" in (await browser.get("/inbox?filter=system")).text
+    assert "Владелец продукта" in (await browser.get(f"/inbox?event={event}")).text
+    assert "Владелец продукта" in (await browser.get("/inbox?filter=unread")).text
+    assert (await browser.post(f"/inbox/read?event={event}", data=token)).status_code == 303
+    assert "Владелец продукта" not in (await browser.get("/inbox?filter=unread")).text
+    assert sim.home()["decisions"][0]["event_id"] == event
+
+
+async def test_inbox_upgrade_atomicity_and_membership(tmp_path):
+    from app.db.migrate import MIGRATIONS
+    from app.modules.communication.service import ConversationService
+    from app.modules.projects.service import NotFound
+
+    scripts = tmp_path / "previous"
+    scripts.mkdir()
+    for script in sorted(MIGRATIONS.glob("*.sql"))[:22]:
+        (scripts / script.name).write_bytes(script.read_bytes())
+    settings = Settings(tmp_path)
+    path = settings.database_path
+    migrate(path, scripts)
+    async with client(settings) as browser:
+        page = await browser.get("/projects")
+        token = {"csrf": re.search('name="csrf" value="([^"]+)"', page.text)[1]}
+        await calendar_setup(browser, token, settings)
+        assert (await browser.get("/inbox")).status_code == 404
+        before = set(tmp_path.glob("*.bak"))
+        migrate(path)
+        backup, = set(tmp_path.glob("*.bak")) - before
+        with connect(backup) as source, connect(tmp_path / "restore.db") as restored:
+            source.backup(restored)
+            assert restored.execute("SELECT MAX(version) FROM schema_migrations").fetchone() == (22,)
+            assert restored.execute("SELECT COUNT(*) FROM project_members").fetchone() == (2,)
+            assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        service = ConversationService(path)
+        with connect(path) as db:
+            db.execute("""CREATE TRIGGER reject_message BEFORE INSERT ON messages
+                          BEGIN SELECT RAISE(ABORT,'rollback'); END""")
+            with pytest.raises(sqlite3.IntegrityError):
+                service.send(1, 1, "Тест", "0"*32)
+            assert not db.execute("SELECT 1 FROM conversations").fetchall()
+            assert not db.execute("SELECT 1 FROM domain_events WHERE event_type='message.sent'").fetchall()
+            db.execute("DROP TRIGGER reject_message")
+        await asyncio.gather(*(asyncio.to_thread(service.send, 1, 1, f"Текст {n}", f"{n:032x}")
+                               for n in (1, 2, 1, 3)))
+        assert [m["seq"] for m in service.inbox(1, 1)["messages"]] == [1, 2, 3]
+        leave = token | dict(expected_version=4, employee_id=1)
+        assert (await browser.post("/projects/1/team/leave", data=leave)).status_code == 303
+        with pytest.raises(NotFound):
+            service.send(1, 1, "Запрещено", "f"*32)
+        assert not service.inbox(1, 1)["can_send"]
+        assert len(service.inbox(1, 1)["messages"]) == 3
+        service.receive(2, 1, 1, "Другая команда", "e"*32)
+        assert len(service.inbox(2, 1)["messages"]) == 1
+        with connect(path) as db:
+            db.execute("INSERT INTO workspaces(id,name) VALUES (2,'OTHER')")
+            db.execute("INSERT INTO projects(workspace_id,key,name,methodology) VALUES (2,'OTHER','Other','Scrum')")
+            with pytest.raises(sqlite3.IntegrityError):
+                db.execute("INSERT INTO conversations(workspace_id,project_id,dm_employee_id) VALUES(2,3,1)")
+            with pytest.raises(NotFound):
+                service.send(3, 1, "Чужой проект", "d"*32)

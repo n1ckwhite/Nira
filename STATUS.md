@@ -1,5 +1,10 @@
 # Development status — architecture kit v1.4
 
+## F5 in progress (2026-12-30, NIRA-031)
+
+- Migration 023 adds project DMs, participants, ordered messages and read state. /inbox lists conversations and visible simulation events. Employee replies require internal delivery. No provider or group meetings yet.
+- make check exit 0 (150 tests + repeated smoke). Light desktop and dark narrow layout checked in browser. Astra and Python 3.10 unverified.
+
 ## F4 complete (2026-12-30, NIRA-030)
 
 - Home at / shows assignments, blockers, deadlines, calendar capacity, meetings and persisted notifications. Decision and day actions share the Projects services. No schema change after 022.

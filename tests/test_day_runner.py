@@ -119,7 +119,7 @@ def test_day_upgrade_and_restore(tmp_path):
             assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
             assert not restored.execute("PRAGMA foreign_key_check").fetchall()
             assert restored.execute("SELECT seed FROM scenario_instances").fetchone() == (26001,)
-    assert sorted(versions) == [19, 20, 21]
+    assert sorted(versions) == [19, 20, 21, 22]
     assert SimulationService(path).advance(1, DAY, "upgrade").to_day == "2032-05-04"
 
 

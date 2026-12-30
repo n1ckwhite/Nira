@@ -1,0 +1,94 @@
+import json
+
+from app.modules.projects.repository import WORKSPACE
+
+
+def contacts(db):
+    return [dict(row) for row in db.execute("""
+        SELECT p.key, p.id AS project, e.id AS employee, e.name, e.role
+        FROM project_members m JOIN projects p ON p.id=m.project_id
+        JOIN employees e ON e.id=m.employee_id
+        WHERE m.workspace_id=? AND m.left_event IS NULL AND e.active=1
+        ORDER BY p.key,e.name,e.id
+    """, (WORKSPACE,))]
+
+
+def threads(db, day):
+    return [dict(row) for row in db.execute("""
+        SELECT c.id, p.key, c.project_id AS project, e.id AS employee, e.name,e.role,
+               MAX(m.event_id) AS event_id, MAX(d.virtual_date) AS day, MAX(m.seq) AS last_seq,
+               SUM(m.speaker<>0 AND m.seq>c.read_through) AS unread
+        FROM conversations c JOIN projects p ON p.id=c.project_id
+        JOIN employees e ON e.id=c.dm_employee_id
+        JOIN messages m ON m.conversation_id=c.id JOIN domain_events d ON d.id=m.event_id
+        WHERE c.workspace_id=? AND d.virtual_date<=? GROUP BY c.id
+    """, (WORKSPACE, day))]
+
+
+def transcript(db, cid, day):
+    return [dict(row) for row in db.execute("""
+        SELECT m.seq,m.speaker,m.body,d.virtual_date AS day
+        FROM messages m JOIN domain_events d ON d.id=m.event_id
+        WHERE m.conversation_id=? AND d.virtual_date<=? ORDER BY m.seq
+    """, (cid, day))]
+
+
+def notifications(db, day):
+    return [dict(row) for row in db.execute("""
+        SELECT s.event_id,s.day,s.message,s.project_id AS project,p.key,i.number,
+               r.event_id IS NULL AS unread, s.resolution,s.outcome
+        FROM simulation_events s JOIN projects p ON p.id=s.project_id
+        LEFT JOIN issues i ON i.id=s.issue_id LEFT JOIN notification_reads r ON r.event_id=s.event_id
+        WHERE p.workspace_id=? AND s.visibility='visible' AND s.day<=?
+    """, (WORKSPACE, day))]
+
+
+def conversation(db, project, employee):
+    return db.execute("""SELECT id,read_through FROM conversations
+                         WHERE workspace_id=? AND project_id=? AND dm_employee_id=?""",
+                      (WORKSPACE, project, employee)).fetchone()
+
+
+def create(db, project, employee):
+    cid = db.execute("""INSERT INTO conversations(workspace_id,project_id,dm_employee_id)
+                        VALUES (?,?,?)""", (WORKSPACE, project, employee)).lastrowid
+    db.executemany("""INSERT INTO conversation_participants
+                      (workspace_id,project_id,conversation_id,speaker,employee_id) VALUES (?,?,?,?,?)""",
+                   [(WORKSPACE, project, cid, 0, None), (WORKSPACE, project, cid, employee, employee)])
+    return cid
+
+
+def append(db, project, cid, speaker, body, command_id):
+    seq = db.execute("SELECT COALESCE(MAX(seq),0)+1 FROM messages WHERE conversation_id=?", (cid,)).fetchone()[0]
+    event = db.execute("""INSERT INTO domain_events(workspace_id,project_id,actor,event_type,payload,virtual_date)
+                          SELECT id,?,?,'message.sent',?,virtual_date FROM workspaces WHERE id=?""",
+                       (project, 'user' if not speaker else 'employee',
+                        json.dumps(dict(conversation_id=cid, seq=seq, speaker=speaker)), WORKSPACE)).lastrowid
+    db.execute("""INSERT INTO messages(event_id,workspace_id,project_id,conversation_id,seq,speaker,body,command_id)
+                  VALUES (?,?,?,?,?,?,?,?)""", (event, WORKSPACE, project, cid, seq, speaker, body, command_id))
+
+
+def previous(db, command_id):
+    return db.execute("""SELECT conversation_id,speaker,body FROM messages
+                         WHERE workspace_id=? AND command_id=?""", (WORKSPACE, command_id)).fetchone()
+
+
+def active(db, project, employee):
+    return db.execute("""SELECT 1 FROM project_members m JOIN employees e ON e.id=m.employee_id
+                         WHERE m.workspace_id=? AND m.project_id=? AND m.employee_id=?
+                         AND m.left_event IS NULL AND e.active=1""", (WORKSPACE, project, employee)).fetchone()
+
+
+def mark_thread(db, cid, through, day):
+    return db.execute("""UPDATE conversations SET read_through=? WHERE id=? AND workspace_id=?
+                         AND EXISTS (SELECT 1 FROM messages m JOIN domain_events d ON d.id=m.event_id
+                                     WHERE m.conversation_id=? AND m.seq=? AND d.virtual_date<=?)""",
+                      (through, cid, WORKSPACE, cid, through, day)).rowcount
+
+
+def mark_notification(db, event, audit):
+    db.execute("INSERT INTO notification_reads(event_id,read_event) VALUES (?,?)", (event, audit))
+
+
+def available(db):
+    return db.execute("SELECT 1 FROM schema_migrations WHERE version=23").fetchone() is not None

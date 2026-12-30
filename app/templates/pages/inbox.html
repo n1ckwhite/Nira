@@ -1,0 +1,92 @@
+{% extends "layouts/base.html" %}
+{% block title %}Входящие{% endblock %}
+{% macro read_button(through=None) %}
+<form method="post" action="/inbox/read?{{ query }}" hx-post="/inbox/read?{{ query }}"
+      {% if through and can_send %}class="draft-fallback" hx-include="#reply"{% endif %}>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if through %}<input type="hidden" name="through" value="{{ through }}">{% endif %}
+  <button class="secondary">Отметить прочитанным</button>
+</form>
+{% endmacro %}
+{% block content %}
+<h1>Входящие</h1>
+<nav class="inbox-filters" aria-label="Фильтр входящих">
+  {% for value, label in [('all','Все'), ('unread','Непрочитанные'), ('system','Системные')] %}
+  <a href="/inbox?filter={{ value }}"{% if filter_by == value %} aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<div class="inbox">
+  <div>
+    {% if contacts %}
+    <section>
+      <details>
+        <summary>Написать сотруднику</summary>
+        {% for person in contacts %}
+        <a href="/inbox?project={{ person.project }}&amp;employee={{ person.employee }}#thread">{{ person.key }} · {{ person.name }} · {{ person.role }}</a>
+        {% endfor %}
+      </details>
+    </section>
+    {% endif %}
+    <section aria-label="Переписка и события">
+      {% for item in entries %}
+        {% if item.employee %}
+          {% set link = 'project=' ~ item.project ~ '&employee=' ~ item.employee %}
+          {% set selected = thread and thread.id == item.id %}
+        {% else %}
+          {% set link = 'event=' ~ item.event_id %}
+          {% set selected = notice and notice.event_id == item.event_id %}
+        {% endif %}
+        <a href="/inbox?{{ link }}&amp;filter={{ filter_by }}#thread"{% if selected %} aria-current="page"{% endif %}>
+          <strong>{{ item.name or 'Система' }}</strong> · {{ item.key }}
+          <br>{{ 'Личное сообщение' if item.employee else item.message|truncate(75) }}
+          <br><time>{{ item.day }}</time>
+          {% if item.unread %}<span class="badge">Непрочитано · {{ item.unread }}</span>{% endif %}
+        </a>
+      {% else %}Сообщений пока нет.{% endfor %}
+    </section>
+  </div>
+  <div id="thread" tabindex="-1">
+    {% if thread %}
+    <section>
+      <h2>{{ thread.name }} · {{ thread.role }}</h2>
+      <a href="/projects/{{ thread.project }}">{{ thread.key }}</a> · Личный диалог
+      {% for message in messages %}
+      <article>
+        <strong>{{ thread.name if message.speaker else 'Вы' }}</strong> · <time>{{ message.day }}</time>
+        <div class="description">{{ message.body }}</div>
+      </article>
+      {% else %}<p>Начните переписку с сотрудником.</p>{% endfor %}
+    </section>
+    {% if thread.unread %}{{ read_button(thread.last_seq) }}{% endif %}
+    {% if can_send %}
+    <form method="post" action="/inbox/send?{{ query }}" hx-post="/inbox/send?{{ query }}" hx-disabled-elt="find button">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="command_id" value="{{ command_id }}">
+      <label>Сообщение<textarea id="reply" name="body" rows="3" maxlength="4000" required>{{ draft }}</textarea></label>
+      <button>Отправить</button>
+      {% if thread.unread %}<noscript>
+        <button class="secondary" formaction="/inbox/read?{{ query }}" formnovalidate
+                name="through" value="{{ thread.last_seq }}">Отметить прочитанным</button>
+      </noscript>{% endif %}
+    </form>
+    {% else %}<p>Сотрудник больше не участвует в проекте. Переписка доступна для чтения.</p>{% endif %}
+    {% elif notice %}
+    <section>
+      <h2>Система · {{ notice.key }}</h2>
+      <time>{{ notice.day }}</time>
+      <p class="description">{{ notice.message }}</p>
+      {% if notice.number %}<a href="/projects/{{ notice.project }}/issues/{{ notice.number }}">{{ notice.key }}-{{ notice.number }}</a>
+      {% else %}<a href="/projects/{{ notice.project }}">Открыть проект</a>{% endif %}
+      {% if not notice.outcome %} · <a href="/">Перейти к решению</a>{% endif %}
+    </section>
+    {% if notice.unread %}{{ read_button() }}{% endif %}
+    {% else %}
+    <section><h2>Переписка и события</h2>
+      {% if contacts or entries %}Выберите сообщение или начните диалог с участником проекта.
+      {% else %}<a href="/projects">Откройте проект</a> и добавьте сотрудников в команду.{% endif %}
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

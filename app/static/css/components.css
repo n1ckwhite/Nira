@@ -233,3 +233,14 @@ html:not(.js) .draft-fallback { display: none; }
 @media (max-width: 768px) {
   .home-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.inbox { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: var(--s3); }
+.inbox > div { display: grid; align-content: start; gap: var(--s2); min-width: 0; }
+.inbox-filters { display: flex; flex-wrap: wrap; gap: var(--s1); margin-bottom: var(--s3); }
+.inbox-filters a, .inbox > div:first-child a { display: block; padding: var(--s2); border-radius: var(--radius-control); }
+.inbox-filters [aria-current], .inbox [aria-current] { background: var(--selected); color: var(--accent-text); }
+.inbox summary { cursor: pointer; }
+.inbox article { border-top: 1px solid var(--border); margin-top: var(--s3); padding-top: var(--s2); }
+@media (max-width: 768px) {
+  .inbox { grid-template-columns: minmax(0, 1fr); }
+}

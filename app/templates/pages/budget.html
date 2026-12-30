@@ -64,6 +64,29 @@
   </details>
 </section>
 {% endif %}
+{% include "pages/_evm.html" %}
+{% if pending %}
+<section class="sprint">
+  <details{% if action == 'evm' %} open{% endif %}>
+    <summary>Оценить базовый план Ганта №{{ pending.revision }} для EVM</summary>
+    <p>Распределите ценность работ в рублях без двойного учёта. Для задач без отдельной ценности укажите 0.
+       Сумма должна быть больше нуля. После сохранения изменить оценки можно только в новой версии плана.</p>
+    <form class="report-filters" action="{{ base }}/evm" method="post" hx-post="{{ base }}/evm" hx-disabled-elt="find button">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="expected_day" value="{{ virtual_date }}">
+      <input type="hidden" name="revision" value="{{ pending.revision }}">
+      {% for item in pending.rows %}
+      {% set key = 'value_' ~ item.issue_id %}
+      <label>{{ project.key }}-{{ item.number }} · {{ item.title }} · до {{ item.finish }}, ₽
+        <input name="{{ key }}" inputmode="decimal" maxlength="20" required
+               value="{{ draft.get(key, '') if action == 'evm' and draft.get('revision') == pending.revision|string else '' }}">
+      </label>
+      {% endfor %}
+      <button>Зафиксировать оценки</button>
+    </form>
+  </details>
+</section>
+{% endif %}
 <h2>Загрузка команды · {{ day }}</h2>
 {% if resources %}
 <p>Минуты за день. Доступность общая для всех проектов и уже включает согласованную переработку.</p>

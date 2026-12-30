@@ -11,6 +11,7 @@ from app.modules.company import repository as calendar
 from app.modules.company.capacity import CapacityError, default_minutes
 from app.modules.company.schemas import parse_kopecks, rubles
 from app.modules.company.service import calendar_date, daily_capacity
+from app.modules.metrics.evm import evaluate
 from app.modules.projects import repository as projects
 from app.modules.projects.schemas import Command, Versioned
 from app.modules.projects.service import NotFound
@@ -113,6 +114,32 @@ def totals(revisions, ledger):
                 timeline=timeline, categories=categories)
 
 
+def earned_value(db, pid, day, actual=None):
+    baseline = repo.valued_baseline(db, pid, day)
+    if baseline is None:
+        return None
+    if actual is None:
+        actual = repo.actual_cost(db, pid, day)
+    return dict(revision=baseline["revision"], valued_on=baseline["valued_on"],
+                **evaluate(baseline["items"], day, actual))
+
+
+class InvalidValues(ValueError):
+    pass
+
+
+class Valuation(Versioned):
+    amounts: dict[str, int]
+
+    @field_validator("amounts", mode="before")
+    @classmethod
+    def money(cls, fields):
+        amounts = {key: parse_kopecks(value) for key, value in fields.items()}
+        if not 0 < sum(amounts.values()) <= MAX_AMOUNT:
+            raise ValueError("Invalid baseline total")
+        return amounts
+
+
 @dataclass(frozen=True)
 class BudgetService:
     path: Path
@@ -133,6 +160,21 @@ class BudgetService:
             if not repo.record_expense(db, pid, values):
                 raise Conflict("Расход с таким номером уже зарегистрирован с другими данными.")
 
+    def value_baseline(self, pid, data, *, expected_day):
+        with unit_of_work(self.path) as db:
+            check_project(db, pid)
+            check_day(db, expected_day)
+            fields = dict(data)
+            command = Valuation(expected_version=fields.pop("revision", None), amounts=fields)
+            pending = repo.pending_baseline(db, pid)
+            if not pending or command.expected_version != pending["revision"]:
+                raise Conflict("Версия Ганта изменилась или уже оценена. Проверьте базовый план.")
+            keys = {f"value_{r['issue_id']}": r["issue_id"] for r in pending["rows"]}
+            if command.amounts.keys() != keys.keys():
+                raise InvalidValues
+            amounts = {iid: command.amounts[key] for key, iid in keys.items()}
+            repo.save_values(db, pid, pending["revision"], amounts)
+
     def report(self, pid, day=None):
         if not self.path.is_file():
             raise NotFound
@@ -149,6 +191,9 @@ class BudgetService:
             revisions = repo.revisions(db, pid, day)
             names = repo.profile_names(db, day)
             ledger = repo.ledger(db, pid, day, names)
-            return dict(project=project, projects=projects.projects(db), virtual_date=today, day=day,
+            summary = totals(revisions, ledger)
+            return dict(evm=earned_value(db, pid, day, summary["actual"]),
+                        pending=repo.pending_baseline(db, pid) if day == today else None,
+                        project=project, projects=projects.projects(db), virtual_date=today, day=day,
                         revisions=revisions, ledger=ledger, resources=resources(db, pid, day, today, names),
-                        **totals(revisions, ledger))
+                        **summary)

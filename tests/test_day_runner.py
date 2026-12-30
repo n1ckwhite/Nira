@@ -119,7 +119,7 @@ def test_day_upgrade_and_restore(tmp_path):
             assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
             assert not restored.execute("PRAGMA foreign_key_check").fetchall()
             assert restored.execute("SELECT seed FROM scenario_instances").fetchone() == (26001,)
-    assert sorted(versions) == [19, 20, 21, 22, 23, 24, 25, 26, 27]
+    assert sorted(versions) == [19, 20, 21, 22, 23, 24, 25, 26, 27, 28]
     assert SimulationService(path).advance(1, DAY, "upgrade").to_day == "2032-05-04"
 
 
@@ -415,7 +415,7 @@ def test_meeting_upgrade_keeps_dm_history(tmp_path):
         with connect(backup) as source:
             versions.add(source.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0])
         assert ConversationService(backup).inbox(1, 1) == before
-    assert versions == {23, 24, 25, 26, 27}
+    assert versions == {23, 24, 25, 26, 27, 28}
     assert dm.inbox(1, 1) == before
     group = MeetingService(path)
     plan = dict(title="План", agenda="Объём", minutes=60, day=DAY, start="09:00", expected_version=5)
@@ -439,7 +439,14 @@ def test_budget_shared_work_and_overtime(path):
     from app.modules.projects.schemas import IssueCreate
     from app.modules.projects.service import IssueService
 
+    from app.modules.planning.service import PlanningService
+
     budget = BudgetService(path)
+    planning = PlanningService(path)
+    version = planning.schedule(1)["project"]["version"]
+    planning.change_schedule(1, "duration", dict(expected_version=version, issue_id=1, days=1))
+    planning.capture_baseline(1, dict(expected_version=version+1))
+    budget.value_baseline(1, dict(revision="1", value_1="100"), expected_day=DAY)
     plan(path, minutes=600)
     pid = ProjectService(path).create(ProjectCreate(key="PM", name="План", methodology="Kanban")).id
     company = CompanyService(path)
@@ -457,6 +464,7 @@ def test_budget_shared_work_and_overtime(path):
     assert (person["available"], person["overtime"], person["minutes"], person["other"]) == (510, 30, 410, 100)
     assert person["utilization"] == 100
     assert report["actual"] == 410 * 3000 + 1
+    assert report["evm"]["metrics"]["ac"] == report["actual"]
     assert budget.report(pid)["actual"] == 100 * 3000
 
 

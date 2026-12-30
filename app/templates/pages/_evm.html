@@ -1,0 +1,54 @@
+<section class="sprint budget" id="evm">
+  <h2>Освоенный объём (EVM) · {{ day }}</h2>
+  {% if evm %}
+  {% set m = evm.metrics %}
+  <p>С начала проекта по {{ day }} · <a href="/projects/{{ project.id }}/gantt?revision={{ evm.revision }}">план Ганта №{{ evm.revision }}</a> · оценки от {{ evm.valued_on }}.</p>
+  <dl class="report-stats">
+    {% for key, label in [('bac','Бюджет работ'),('pv','По плану'),('ev','Освоено'),('ac','Затраты'),
+                          ('cv','По стоимости'),('sv','По срокам'),('cpi','Индекс стоимости'),
+                          ('spi','Индекс сроков'),('eac','Прогноз затрат')] %}
+    <div><dt>{{ key|upper }} · {{ label }}</dt>
+      <dd>{% if key in ('cpi','spi') %}{{ ('%.3f'|format(m[key]))|replace('.', ',') if m[key] is not none else '—' }}{% else %}{{ money(m[key]) }}{% endif %}</dd>
+    </div>
+    {% endfor %}
+  </dl>
+  {% if page == 'reports' %}
+  {% set peak = [m.bac, m.ac]|max %}
+  <svg class="report-chart" viewBox="0 0 640 112" role="img" aria-label="Сравнение PV, EV и AC в рублях. Шкала от нуля до {{ money(peak) }}">
+    {% for key, color in [('pv','info'),('ev','success'),('ac','review')] %}
+    <g transform="translate(0 {{ loop.index0 * 36 }})" class="{{ color }}">
+      <text x="0" y="23" font-size="21">{{ key|upper }}</text>
+      <rect x="52" y="6" width="{{ 580 * m[key] / peak }}" height="20" fill="currentColor">
+        <title>{{ key|upper }} · {{ money(m[key]) }}</title>
+      </rect>
+    </g>
+    {% endfor %}
+    <path class="axis" d="M52 0 V106"/>
+  </svg>
+  {% endif %}
+  <details>
+    <summary>Расчёт по задачам и формулы</summary>
+    <p>BAC — сумма оценок задач. В PV оценка входит целиком с планового дня завершения.
+       В EV она входит только в статусе «Готово». После повторного открытия вклад равен нулю.
+       AC — все расходы и стоимость работ проекта, включая задачи вне плана.</p>
+    <p>CV = EV − AC, SV = EV − PV. Отрицательные суммы означают перерасход или отставание.
+       CPI = EV / AC, SPI = EV / PV. EAC = BAC / CPI при сохранении эффективности.
+       Прочерк означает, что показатель не определён.</p>
+    <section tabindex="0" aria-label="Освоенный объём по задачам">
+      <table>
+        <thead><tr><th>Задача</th><th>Плановый финиш</th><th>Оценка</th><th>PV</th><th>EV</th></tr></thead>
+        <tbody>{% for r in evm.rows %}
+          <tr><th scope="row"><a href="/projects/{{ project.id }}/issues/{{ r.number }}">{{ project.key }}-{{ r.number }}</a></th>
+            <td>{{ r.finish }}</td><td>{{ money(r.amount) }}</td><td>{{ money(r.pv) }}</td><td>{{ money(r.ev) }}</td></tr>
+        {% endfor %}</tbody>
+      </table>
+    </section>
+  </details>
+  {% else %}
+  <p>Нет денежной оценки базового плана на эту дату.
+    {% if page == 'budget' %}
+      {% if not pending %}<a href="/projects/{{ project.id }}/gantt">Открыть диаграмму Ганта</a>{% endif %}
+    {% else %}<a href="/projects/{{ project.id }}/budget#evm">Перейти к оценкам в бюджете</a>{% endif %}
+  </p>
+  {% endif %}
+</section>

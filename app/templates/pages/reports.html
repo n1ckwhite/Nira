@@ -64,6 +64,10 @@
 {% if error %}<p role="alert">{{ error }}</p>
 {% else %}
 <p>На {{ end }} · {{ project.methodology }} · {{ 'Спринт №' ~ sid if sid else 'Весь проект' }} · до {{ limit }} дней</p>
+{% if not sid %}
+  {% set day = end %}
+  {% include "pages/_evm.html" %}
+{% endif %}
 {% if unplanned %}
   <p>На выбранную дату спринт ещё не запланирован.</p>
 {% elif sid %}

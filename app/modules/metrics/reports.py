@@ -3,6 +3,7 @@ from datetime import date, timedelta
 from sqlite3 import Row
 
 from app.db.connection import connect
+from app.modules.management.budget import earned_value, money
 from app.modules.projects import repository as projects
 from app.modules.projects.service import NotFound
 
@@ -78,6 +79,10 @@ def report_context(path, pid, sid, query):
     context["start"] = start
     service = MetricsService(path)
     if sid is None:
+        with connect(path) as db:
+            db.row_factory = Row
+            db.execute("BEGIN")
+            context.update(evm=earned_value(db, pid, end), money=money)
         flow = service.flow(pid, start, end)
         context.update(flow=flow, statuses=STATUSES, peak=max(d.scope_count for d in flow.days))
     else:

@@ -48,20 +48,28 @@ def profile_names(db, day):
     return history
 
 
+LEDGER_SQL = """
+    SELECT e.virtual_date AS day,x.category,x.amount,x.source,x.details,x.event_id,
+           NULL AS minutes,NULL AS rate,NULL AS number,NULL AS employee_id
+    FROM expenses x JOIN domain_events e ON e.id=x.event_id
+    WHERE x.project_id=? AND e.virtual_date<=?
+    UNION ALL
+    SELECT w.day,'work',w.cost_kopecks,p.key||'-'||i.number,NULL,w.event_id,
+           w.minutes,w.rate_kopecks,i.number,w.employee_id
+    FROM issue_work_logs w JOIN issues i ON i.id=w.issue_id
+    JOIN projects p ON p.id=i.project_id
+    WHERE i.project_id=? AND w.day<=?
+"""
+
+
+def actual_cost(db, pid, day):
+    # Sum in Python so many valid individual payments cannot overflow SQLite SUM.
+    rows = db.execute("SELECT amount FROM (" + LEDGER_SQL + ")", (pid, day, pid, day))
+    return sum(row[0] for row in rows)
+
+
 def ledger(db, pid, day, names):
-    rows = [dict(row) for row in db.execute("""
-        SELECT e.virtual_date AS day,x.category,x.amount,x.source,x.details,x.event_id,
-               NULL AS minutes,NULL AS rate,NULL AS number,NULL AS employee_id
-        FROM expenses x JOIN domain_events e ON e.id=x.event_id
-        WHERE x.project_id=? AND e.virtual_date<=?
-        UNION ALL
-        SELECT w.day,'work',w.cost_kopecks,p.key||'-'||i.number,NULL,w.event_id,
-               w.minutes,w.rate_kopecks,i.number,w.employee_id
-        FROM issue_work_logs w JOIN issues i ON i.id=w.issue_id
-        JOIN projects p ON p.id=i.project_id
-        WHERE i.project_id=? AND w.day<=?
-        ORDER BY day,event_id
-    """, (pid, day, pid, day))]
+    rows = [dict(row) for row in db.execute(LEDGER_SQL + " ORDER BY day,event_id", (pid, day, pid, day))]
     for row in rows:
         if row["employee_id"] is not None:
             versions = names[row["employee_id"]]
@@ -92,3 +100,46 @@ def day_capacity(db, day):
                         JOIN simulation_daily_snapshots s ON s.run_id=r.id
                         WHERE r.workspace_id=? AND r.from_day=?""", (WORKSPACE, day)).fetchone()
     return json.loads(row[0]).get("capacity", []) if row else []
+
+
+def pending_baseline(db, pid):
+    row = db.execute("""
+        SELECT revision FROM gantt_baselines WHERE project_id=? ORDER BY revision DESC LIMIT 1
+    """, (pid,)).fetchone()
+    if not row or db.execute("SELECT 1 FROM evm_baselines WHERE project_id=? AND revision=?",
+                             (pid, row[0])).fetchone():
+        return None
+    items = [dict(r) for r in db.execute("""
+        SELECT g.issue_id,g.finish,i.number,i.title FROM gantt_items g
+        JOIN issues i ON i.id=g.issue_id AND i.project_id=g.project_id
+        WHERE g.project_id=? AND g.revision=? ORDER BY i.number
+    """, (pid, row[0]))]
+    return dict(revision=row[0], rows=items)
+
+
+def save_values(db, pid, revision, amounts):
+    event = audit(db, pid, "evm.valued", dict(revision=revision, amounts=amounts, policy="0/100"))
+    db.execute("INSERT INTO evm_baselines(project_id,revision,event_id) VALUES (?,?,?)",
+               (pid, revision, event))
+    db.executemany("INSERT INTO evm_values(project_id,revision,issue_id,amount) VALUES (?,?,?,?)",
+                   [(pid, revision, iid, amount) for iid, amount in amounts.items()])
+
+
+def valued_baseline(db, pid, day):
+    baseline = db.execute("""
+        SELECT b.revision,e.virtual_date AS valued_on FROM evm_baselines b
+        JOIN domain_events e ON e.id=b.event_id
+        WHERE b.project_id=? AND e.virtual_date<=? ORDER BY b.revision DESC LIMIT 1
+    """, (pid, day)).fetchone()
+    if not baseline:
+        return None
+    items = [dict(r) for r in db.execute("""
+        SELECT i.number,g.finish,v.amount,
+               (SELECT h.new_status FROM issue_status_history h
+                WHERE h.issue_id=v.issue_id AND h.virtual_date<=?
+                ORDER BY h.sequence DESC LIMIT 1) AS status
+        FROM evm_values v JOIN gantt_items g USING(project_id,revision,issue_id)
+        JOIN issues i ON i.id=v.issue_id AND i.project_id=v.project_id
+        WHERE v.project_id=? AND v.revision=? ORDER BY g.finish,i.number
+    """, (day, pid, baseline["revision"]))]
+    return dict(baseline, items=items)

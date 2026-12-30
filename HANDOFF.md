@@ -1,6 +1,6 @@
 # Latest checkpoint
 
-- 2026-12-30 · task/NIRA-042 local only, no push. NIRA-042 DONE, F7 in progress.
-- FIX after c1cd1a7 · app/modules/management/budget*.py and app/templates/pages/budget.html. Work ledger uses profile events at posting and employee ID, team uses names at report date. Plan conflicts retain drafts and require confirmation against the displayed revision. No migration.
-- tests/test_budget.py and tests/test_day_runner.py budget selection 7 passed. make check exit 0 (253 + repeated smoke). Chrome headless exit 0 on temporary data, light desktop and 390px dark, HTMX conflict and required confirmation. FastAPI telemetry deprecation warning. Astra and Python 3.10 unverified.
-- No local blocker. Next NIRA-043 EVM and project reports.
+- 2026-12-30 · task/NIRA-043 based on local task/NIRA-042 (1448ed0), local only, no push. NIRA-043 DONE, F7 in progress.
+- Migration 029, app/modules/management/budget*.py, app/modules/metrics/{evm,reports}.py, app/templates/pages/_evm.html. Save a Gantt baseline, value all tasks in Budget, view cumulative EVM in Budget or whole-project Reports. Last valued revision, 0/100 status credit. See docs/adr/0015-evm-baseline.md and docs/METRICS.md.
+- Budget and EVM tests exit 0 (12). make check exit 0 (258 + repeated smoke). Chrome headless exit 0 on temporary data, desktop light HTMX valuation and 390px dark report, chart and task breakdown. FastAPI telemetry deprecation warning. Astra and Python 3.10 unverified.
+- No local blocker. Next NIRA-044 stakeholders and change control.

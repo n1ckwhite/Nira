@@ -119,6 +119,9 @@ def test_budget_upgrade_restore(tmp_path):
     migrate(db, scripts)
     backup, = set(tmp_path.glob("*.bak")) - previous
     BudgetService(db).record_expense(1, EXPENSE)
+    with connect(db) as source:
+        assert source.execute("SELECT amount FROM expenses").fetchone() == (1001,)
+    migrate(db)
     assert BudgetService(db).report(1)["actual"] == 1001
     with connect(backup) as source, connect(tmp_path / "restored.db") as restored:
         source.backup(restored)

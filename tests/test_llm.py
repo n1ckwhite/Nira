@@ -1,4 +1,6 @@
+import gzip
 import json
+import logging
 import sqlite3
 
 import httpx
@@ -294,3 +296,54 @@ def test_openrouter_rejects_unsafe_response(path, kind):
     assert LLMService(path, provider).generate(request()).error == "invalid_response"
     with connect(path) as db:
         assert "dummy-secret" not in repr(db.execute("SELECT * FROM llm_requests").fetchall())
+
+
+def test_openrouter_keeps_reason_phrase_out_of_httpx_log(path, caplog):
+    def respond(req):
+        return httpx.Response(401, extensions={"reason_phrase": b"Bearer dummy-secret"})
+
+    provider = OpenRouterProvider("dummy-secret", transport=httpx.MockTransport(respond))
+    with caplog.at_level(logging.INFO, logger="httpx"):
+        assert LLMService(path, provider).generate(request()).error == "unauthorized"
+        logging.getLogger("httpx").info("unrelated log entry")
+    assert "unrelated log entry" in caplog.text
+    assert "dummy-secret" not in caplog.text
+
+
+def test_openrouter_rejects_gzip_before_reading_body(path):
+    compressed = gzip.compress(b" " * (2**21))
+    reads = []
+
+    class CompressedBody(httpx.SyncByteStream):
+        def __iter__(self):
+            reads.append(True)
+            yield compressed
+
+    def respond(req):
+        return httpx.Response(200, headers={"Content-Encoding": "gzip"}, stream=CompressedBody())
+
+    provider = OpenRouterProvider("dummy-secret", transport=httpx.MockTransport(respond))
+    assert LLMService(path, provider).generate(request()).error == "invalid_response"
+    assert not reads
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_openrouter_limits_raw_stream_at_128_kib(path, extra):
+    data = json.dumps(completion()).encode()
+
+    class Body(httpx.SyncByteStream):
+        def __iter__(self):
+            yield data
+            yield b" " * (131072 - len(data) + extra)
+            if extra:
+                pytest.fail("Read beyond the response limit")
+
+    def respond(req):
+        return httpx.Response(200, headers={"Content-Encoding": "identity"}, stream=Body())
+
+    provider = OpenRouterProvider("dummy-secret", transport=httpx.MockTransport(respond))
+    result = LLMService(path, provider).generate(request())
+    if extra:
+        assert result.error == "invalid_response"
+    else:
+        assert result.text == "Готово"

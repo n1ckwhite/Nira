@@ -1,5 +1,6 @@
 import time
 from collections.abc import Callable
+from contextlib import closing
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -50,8 +51,12 @@ class Completion(BaseModel):
 
 
 def read_completion(response: httpx.Response) -> LLMResult:
+    if response.headers.get("Content-Encoding", "identity").strip().lower() != "identity":
+        raise ProviderError("invalid_response")
+    # Mock transports can return a buffered response. Never decode a network stream.
+    chunks = (response.content,) if response.is_stream_consumed else response.iter_raw()
     body = bytearray()
-    for chunk in response.iter_bytes():
+    for chunk in chunks:
         if len(body) + len(chunk) > 131072:
             raise ProviderError("invalid_response")
         body.extend(chunk)
@@ -88,12 +93,15 @@ class OpenRouterProvider:
         ]}
         headers = {"Authorization": f"Bearer {self.api_key}", "Accept-Encoding": "identity"}
         try:
-            with httpx.Client(transport=self.transport, timeout=httpx.Timeout(30, connect=5),
-                              trust_env=False, follow_redirects=False) as client:
+            # Client logs the untrusted reason phrase before handing us the response.
+            # Use the transport directly without changing process-wide log settings.
+            with self.transport or httpx.HTTPTransport(trust_env=False) as transport:
                 retried = False
                 while True:
-                    with client.stream("POST", OPENROUTER_BASE_URL + "/chat/completions",
-                                       headers=headers, json=payload) as response:
+                    post = httpx.Request("POST", OPENROUTER_BASE_URL + "/chat/completions",
+                                         headers=headers, json=payload,
+                                         extensions={"timeout": httpx.Timeout(30, connect=5).as_dict()})
+                    with closing(transport.handle_request(post)) as response:
                         status = response.status_code
                         if status == 200:
                             result = read_completion(response)

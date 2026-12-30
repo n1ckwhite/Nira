@@ -13,6 +13,8 @@ from app.modules.projects.service import NotFound
 from . import repository as repo
 from .flow import FlowDay, FlowReport, Timeline
 
+MAX_FLOW_DAYS = 366
+
 # Semantic mapping copied by project creation from migration 001. WIP limits
 # and display settings do not change the meaning of historical status codes.
 WORKFLOW_V1 = {"backlog": "pending", "todo": "pending", "in_progress": "active",
@@ -145,6 +147,9 @@ class MetricsService:
             if start_day > as_of_day:
                 raise ValueError("Invalid period")
             start, end = date.fromisoformat(start_day), date.fromisoformat(as_of_day)
+            day_count = (end - start).days + 1
+            if day_count > MAX_FLOW_DAYS:
+                raise ValueError(f"Flow period cannot exceed {MAX_FLOW_DAYS} calendar days")
             timelines = {}
             counts = Counter()
 
@@ -159,7 +164,7 @@ class MetricsService:
 
             # Include events before the window and transitions within a single day.
             rows = repo.changes(db, project_id, as_of_day, None)
-            days = ((start + timedelta(days=i)).isoformat() for i in range((end - start).days + 1))
+            days = ((start + timedelta(days=i)).isoformat() for i in range(day_count))
             points = []
             for day, records in replay(rows, days, observe):
                 buckets = tuple((code, counts[code]) for code in WORKFLOW_V1)

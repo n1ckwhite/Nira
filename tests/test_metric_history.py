@@ -318,3 +318,11 @@ def test_flow_empty_and_invalid_period(path):
         flow(1, DAY, NEXT)
     with pytest.raises(NotFound):
         flow(3, DAY, DAY)
+
+
+def test_flow_limits_inclusive_period(path):
+    flow = MetricsService(path).flow
+    assert len(flow(1, "2031-05-04", DAY).days) == 366
+    for start in ("2031-05-03", "0001-01-01"):
+        with pytest.raises(ValueError, match="366"):
+            flow(1, start, DAY)

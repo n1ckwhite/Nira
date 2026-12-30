@@ -1,0 +1,72 @@
+{% extends "layouts/base.html" %}
+{% set base = '/projects/' ~ project.id %}
+{% block title %}Диаграмма Ганта{% endblock %}
+{% macro key(i) %}{{ project.key }}-{{ issues[i].number }}{% endmacro %}
+{% block content %}
+<h1>Диаграмма Ганта · {{ project.key }}</h1>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<section class="sprint">
+  <h2>Базовый план CPM</h2>
+  <p>Отсчёт от создания проекта ({{ origin }}), рабочие дни Пн–Пт без поправки на праздники. Последний день включён.</p>
+  {% if warning and not error %}<p role="alert">{{ warning }}</p>{% endif %}
+  {% if versions %}
+  <nav class="gantt-versions" aria-label="Версии базового плана CPM">
+    {% for revision, day in versions.items() %}
+    <a href="{{ base }}/gantt?revision={{ revision }}"{% if selected == revision %} aria-current="page"{% endif %}>Версия {{ revision }} · {{ day }}</a>
+    {% endfor %}
+  </nav>
+  {% else %}<p>Базовый план CPM ещё не сохранён.</p>{% endif %}
+  <div class="sprint-member">
+    <a href="{{ base }}/cpm">Зависимости и CPM</a>
+    {% if project.methodology in ('Waterfall', 'Hybrid') %}<a href="{{ base }}/phases">Фазы и вехи</a>{% endif %}
+    {% if plan %}
+    <form class="sprint-action" method="post" action="{{ base }}/gantt/baseline" hx-post="{{ base }}/gantt/baseline" hx-disabled-elt="find button">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="expected_version" value="{{ project.version }}">
+      <button>Сохранить текущий CPM как новую версию</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+{% if axis %}
+<section class="sprint" tabindex="0" aria-label="Сроки проекта">
+  <h2>План и факт</h2>
+  <p>◆ Веха · FS +N — задержка в рабочих днях. Факт задачи — от первого начала работы до Done. Без окончания отмечен только старт.</p>
+  {% if project.methodology in ('Waterfall', 'Hybrid') %}
+  <p>У фаз своя база — срок при утверждении. Факт вехи — дата приёмки.</p>
+  {% endif %}
+  {% for path in paths %}<p>Критический путь · {% for i in path %}{{ key(i) }}{% if not loop.last %} → {% endif %}{% endfor %}</p>{% endfor %}
+  {% if more_paths %}<p>Показаны первые 20 путей. Все критические связи отмечены в таблице.</p>{% endif %}
+  <table class="gantt">
+    <thead><tr><th>Задача или фаза</th><th>Сроки</th>
+      <th><div class="gantt-axis"><span>{{ axis[0] }}</span><span>{{ axis[1] }}</span></div></th>
+    </tr></thead>
+    {% for row in rows %}
+    <tbody>
+      {% for kind, label in [('plan', 'План'), ('baseline', 'База'), ('actual', 'Факт')] %}
+      {% set span = row[kind] %}
+      <tr>
+        {% if loop.first %}
+        <th scope="rowgroup" rowspan="3">
+          {% if row.issue %}
+          <a href="{{ base }}/issues/{{ row.issue.number }}">{{ key(row.issue.id) }}</a> · {{ row.issue.title }}
+          {% else %}{{ row.phase.name }} · {{ row.phase.milestone }}{% endif %}
+        </th>
+        {% endif %}
+        <td>{{ label }} · {% if span %}
+          {% if span.milestone %}◆ {% endif %}{{ span.start }}{% if not span.finish %} · без окончания{% elif span.finish != span.start %} — {{ span.finish }}{% endif %}
+          {% if span.critical %}<strong>Критическая</strong>{% endif %}
+          {% for a, lag, critical in span.links %}<div>{{ key(a) }} → FS +{{ lag }}{% if critical %} · Критическая связь{% endif %}</div>{% endfor %}
+          {% else %}—{% endif %}
+        </td>
+        <td><div class="gantt-track {{ kind }}" aria-hidden="true">
+          {% if span %}<i class="{% if span.milestone %}diamond{% elif not span.finish %}start{% endif %}" style="left:{{ span.left }}%;width:{{ span.width }}%"></i>{% endif %}
+        </div></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% endfor %}
+  </table>
+</section>
+{% else %}<p>Нет сроков для отображения. Добавьте задачи в план CPM или задайте сроки фаз, если они доступны.</p>{% endif %}
+{% endblock %}

@@ -6,9 +6,11 @@ from sqlite3 import Row
 from app.db.connection import connect
 from app.db.uow import unit_of_work
 from app.modules.projects import repository as projects
+from app.modules.projects.schemas import Versioned
 from app.modules.projects.service import InvalidMove, IssueService, NotFound, StaleVersion
 
 from . import repository as repo
+from .gantt import calendar_plan, timeline
 from .domain import InvalidDependency, compute_cpm, InvalidPackage, estimate, tree
 from .schemas import Add, Analog, Expert, Link, Move, Pert
 from .schemas import Dependency, Duration, FinishStart, ScheduledIssue
@@ -153,3 +155,63 @@ class PlanningService:
                 except InvalidMove as exc:
                     raise InvalidDependency("Список предшественников слишком длинный.") from exc
             projects.audit(db, pid, "cpm." + action, values)
+
+    @staticmethod
+    def _calendar(db, pid):
+        issues, edges = repo.network(db, pid)
+        durations = {i: row["days"] for i, row in issues.items() if row["days"] is not None}
+        origin = repo.project_start(db, pid)
+        try:
+            plan, paths = calendar_plan(origin, durations, edges)
+        except InvalidDependency as exc:
+            warning = str(exc)
+            if any(i not in durations for pair in edges for i in pair):
+                warning = "Проверьте длительности связанных задач в CPM."
+            return issues, origin, {}, [], warning
+        return issues, origin, plan, paths, None
+
+    def gantt(self, pid, revision=None):
+        if not self.path.is_file():
+            raise NotFound
+        with connect(self.path) as db:
+            db.execute("BEGIN")
+            project = self._project(db, pid)
+            day = projects.virtual_date(db)
+            versions = repo.revisions(db, pid, day)
+            if revision is not None and revision not in versions:
+                raise NotFound
+            selected = revision or next(iter(versions), None)
+            baseline = repo.baseline(db, pid, selected) if selected else {}
+            issues, origin, plan, paths, warning = self._calendar(db, pid)
+            actual = repo.actual_dates(db, pid, day)
+            phases = projects.phase_plan(db, pid)
+        started = [i for i in actual if issues[i]["days"] is not None]
+        rows = [dict(issue=issues[i], plan=plan.get(i), baseline=baseline.get(i), actual=actual.get(i))
+                for i in dict.fromkeys([*plan, *baseline, *started])]
+
+        def marker(when):
+            return dict(start=when, finish=when, milestone=True) if when else None
+
+        for phase in phases["phases"]:
+            rows.append(dict(phase=phase, plan=marker(phase["due"]),
+                             baseline=marker(phase["original_due"]) if phases["approved_on"] else None,
+                             actual=marker(phase["accepted_on"])))
+        return dict(project=project, virtual_date=day, origin=origin, rows=rows, axis=timeline(rows),
+                    paths=paths[:20], more_paths=len(paths) > 20,
+                    versions=versions, selected=selected, warning=warning, issues=issues, plan=plan)
+
+    def capture_baseline(self, pid, data):
+        if not self.path.is_file():
+            raise NotFound
+        command = Versioned.model_validate(data)
+        with unit_of_work(self.path) as db:
+            project = self._project(db, pid)
+            if project["version"] != command.expected_version:
+                raise StaleVersion
+            _, origin, items, _, warning = self._calendar(db, pid)
+            if not items:
+                raise InvalidDependency(warning or "Добавьте задачи в план CPM.")
+            revision = repo.next_revision(db, pid)
+            event = projects.audit(db, pid, "gantt.baseline", dict(revision=revision, origin=origin))
+            repo.save_baseline(db, pid, revision, event, items)
+            return revision

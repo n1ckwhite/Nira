@@ -1367,3 +1367,121 @@ async def test_cpm_remove_independent_issue_with_missing_linked_duration(web):
     assert removed.status_code == 200 and "Исключить PM-3" not in removed.text
     assert "PM-1 → PM-2" in removed.text and "Срок плана" not in removed.text
     assert "Исключить PM-3" not in (await browser.get(url)).text
+
+
+async def test_gantt_versions_scope_and_rollback(web):
+    browser, token, settings = web
+    from app.modules.planning.service import PlanningService
+
+    service = PlanningService(settings.database_path)
+    url = "/projects/1/gantt"
+    save = url + "/baseline"
+    for key in ("PM", "OTHER"):
+        await browser.post("/projects", data=token | PROJECT | {"key": key, "methodology": "Kanban"})
+    assert "Нет сроков" in (await browser.get(url)).text
+    assert (await browser.post(save, data={"expected_version": 1})).status_code == 403
+    assert (await browser.post(save, data=token | {"expected_version": 1})).status_code == 422
+    for i, days in enumerate((2, 0), 1):
+        await browser.post("/projects/1/issues", data=token | ISSUE)
+        assert (await browser.post("/projects/1/cpm/duration", data={
+            **token, "expected_version": i, "issue_id": i, "days": days})).status_code == 303
+    edge = dict(predecessor=1, successor=2)
+    assert (await browser.post("/projects/1/cpm/link", data={
+        **token, **edge, "expected_version": 3, "lag": 1})).status_code == 303
+    data = token | {"expected_version": 4}
+    with connect(settings.database_path) as db:
+        db.execute("""CREATE TRIGGER fail_link BEFORE INSERT ON gantt_links
+                      BEGIN SELECT RAISE(ABORT, 'link failed'); END""")
+        with pytest.raises(sqlite3.IntegrityError, match="link failed"):
+            await browser.post(save, data=data)
+        db.execute("DROP TRIGGER fail_link")
+        assert not db.execute("SELECT * FROM gantt_baselines").fetchall()
+        assert not db.execute("SELECT * FROM domain_events WHERE event_type='gantt.baseline'").fetchall()
+    result = await browser.post(save, headers=HX, data=data)
+    assert result.status_code == 200 and result.headers["HX-Replace-Url"] == url + "?revision=1"
+    assert "<html" not in result.text and "&lt;script&gt;" in result.text
+    assert "PM-1 → PM-2" in result.text and "Критическая связь" in result.text and "◆" in result.text
+    conflict = await browser.post(save, headers=HX, data=data)
+    assert conflict.status_code == 409 and conflict.headers["HX-Replace-Url"] == url
+    assert (await browser.get("/projects/2/gantt?revision=1")).status_code == 404
+    original = service.gantt(1)["plan"]
+    await browser.post("/projects/1/cpm/unlink", data={**token, **edge, "expected_version": 5})
+    await browser.post("/projects/1/cpm/remove", data={**token, "issue_id": 2, "expected_version": 6})
+    await browser.post("/projects/1/cpm/duration", data={**token, "issue_id": 1, "days": 5, "expected_version": 7})
+    saved = await browser.post(save, data=token | {"expected_version": 8})
+    assert saved.status_code == 303 and saved.headers["location"] == url + "?revision=2"
+    async with client(settings) as restarted:
+        old = await restarted.get(url + "?revision=1")
+        assert "FS +1" in old.text and "FS +1" not in (await restarted.get(url)).text
+        rows = service.gantt(1, 1)["rows"]
+        assert rows[0]["baseline"]["finish"] == original[1]["finish"] != rows[0]["plan"]["finish"]
+        assert rows[1]["plan"] is None and rows[1]["baseline"]["milestone"]
+        assert rows[1]["baseline"]["links"] == [(1, 1, True)]
+
+
+async def test_gantt_actual_reopen_phase_and_incomplete_plan(web):
+    from app.modules.planning.service import PlanningService
+
+    browser, token, settings = web
+    service = PlanningService(settings.database_path)
+    await browser.post("/projects", data=token | PROJECT | {"methodology": "Waterfall"})
+    await browser.post("/projects/1/issues", data=token | ISSUE)
+    await browser.post("/projects/1/cpm/duration", data={**token, "issue_id": 1, "days": 1, "expected_version": 1})
+    day = service.gantt(1)["virtual_date"]
+    assert service.gantt(1)["rows"][0]["actual"] is None
+    for v, target in enumerate(("todo", "in_progress", "code_review", "qa", "done", "in_progress"), 1):
+        if target == "done":
+            with connect(settings.database_path) as db:
+                db.execute("UPDATE workspaces SET virtual_date='2099-01-01'")
+        assert (await browser.post("/projects/1/issues/1/move", data={
+            **token, "expected_version": v, "target": target})).status_code == 303
+        if v >= 2:
+            actual = service.gantt(1)["rows"][0]["actual"]
+            assert actual["start"] == day
+            assert actual["finish"] == ("2099-01-01" if target == "done" else None)
+
+    steps = [("add", dict(name="Анализ", milestone="ТЗ", criteria="Акт", due="2099-02-01")),
+             ("baseline", {}), ("request", dict(position=1, due="2099-02-10", reason="Сдвиг")),
+             ("approve", dict(position=1)), ("gate", dict(position=1, evidence="Акт"))]
+    for v, (action, fields) in enumerate(steps, 1):
+        assert (await browser.post("/projects/1/phases/" + action, data={
+            **token, "expected_version": v, **fields})).status_code == 303
+    phase = service.gantt(1)["rows"][-1]
+    assert phase["baseline"]["start"] == "2099-02-01"
+    assert phase["plan"]["start"] == "2099-02-10"
+    assert phase["actual"]["start"] == "2099-01-01"
+    await browser.post("/projects/1/issues", data=token | ISSUE)
+    details = dict(expected_version=1, title="B", description="", priority="Low", acceptance_criteria="",
+                   labels="", parent_id="", predecessors="1", start_date="", due_date="")
+    await browser.post("/projects/1/issues/2/details", data=token | details)
+    result = await browser.post("/projects/1/gantt/baseline", headers=HX, data=token | {"expected_version": 3})
+    assert result.status_code == 422 and "Проверьте длительности" in result.text and "ТЗ" in result.text
+    assert "без окончания" in result.text
+
+
+async def test_gantt_upgrade_and_restore(tmp_path):
+    from app.db.migrate import MIGRATIONS
+
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    for script in sorted(MIGRATIONS.glob("*.sql"))[:15]:
+        (scripts / script.name).write_bytes(script.read_bytes())
+    settings = Settings(tmp_path)
+    migrate(settings.database_path, scripts)
+    async with client(settings) as browser:
+        page = await browser.get("/projects")
+        token = {"csrf": re.search('name="csrf" value="([^"]+)"', page.text)[1]}
+        await browser.post("/projects", data=token | PROJECT)
+        await browser.post("/projects/1/issues", data=token | ISSUE)
+        await browser.post("/projects/1/cpm/duration", data={**token, "expected_version": 1, "issue_id": 1, "days": 3})
+        before = set(tmp_path.glob("*.bak"))
+        script = MIGRATIONS / "016_gantt.sql"
+        (scripts / script.name).write_bytes(script.read_bytes())
+        migrate(settings.database_path, scripts)
+        backup, = set(tmp_path.glob("*.bak")) - before
+        with connect(backup) as source, connect(tmp_path / "restored.db") as restored:
+            source.backup(restored)
+            assert restored.execute("SELECT days FROM issue_durations").fetchone() == (3,)
+            assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+            assert not restored.execute("PRAGMA foreign_key_check").fetchall()
+        assert "Критический путь · PM-1" in (await browser.get("/projects/1/gantt")).text

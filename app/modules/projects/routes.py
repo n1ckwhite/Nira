@@ -550,3 +550,37 @@ def cpm_command(request: Request, project_id: str, action: str, data: FormData):
     if is_partial(request):
         return cpm_page(request, pid)
     return RedirectResponse(f"/projects/{pid}/cpm", status_code=303)
+
+
+def gantt_page(request, pid, revision=None, status=200, error=None):
+    context = PlanningService(request.app.state.settings.database_path).gantt(pid, revision)
+    context.update(partial=is_partial(request), page="gantt", csrf=request.app.state.csrf,
+                   error=error, errors={})
+    headers = {"Cache-Control": "no-store", "Vary": "HX-Request"}
+    if error and context["partial"]:
+        headers["HX-Replace-Url"] = f"/projects/{pid}/gantt"
+    return templates.TemplateResponse(request=request, name="pages/gantt.html", context=context,
+                                      status_code=status, headers=headers)
+
+
+@router.get("/projects/{project_id}/gantt", response_class=HTMLResponse)
+def gantt(request: Request, project_id: str, revision: str | None = None):
+    return gantt_page(request, identifier(project_id), identifier(revision) if revision is not None else None)
+
+
+@router.post("/projects/{project_id}/gantt/baseline")
+def gantt_baseline(request: Request, project_id: str, data: FormData):
+    pid = identifier(project_id)
+    try:
+        revision = PlanningService(request.app.state.settings.database_path).capture_baseline(pid, data)
+    except StaleVersion:
+        return gantt_page(request, pid, status=409, error="План изменился. Проверьте текущую версию.")
+    except (ValidationError, InvalidDependency) as exc:
+        error = str(exc) if isinstance(exc, InvalidDependency) else "Проверьте версию плана."
+        return gantt_page(request, pid, status=422, error=error)
+    url = f"/projects/{pid}/gantt?revision={revision}"
+    if is_partial(request):
+        response = gantt_page(request, pid, revision)
+        response.headers["HX-Replace-Url"] = url
+        return response
+    return RedirectResponse(url, status_code=303)

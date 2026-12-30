@@ -1,7 +1,7 @@
 # Latest checkpoint
 
-- 2026-12-30 · task/NIRA-022 from task/NIRA-021 (bbed53e), local only, no push.
-- NIRA-022 DONE. migrations/015_cpm.sql, app/modules/{planning,projects}, templates/pages/cpm.html, layouts/base.html, components.css, docs/METRICS.md, tests/test_cpm.py and tests/integration/test_projects.py.
-- Migrate before use. PlanningService.compute_cpm uses explicit working days. Issue cards share FS edges with CPM. Missing linked durations block calculation. UI lists up to 20 paths and all critical edges.
-- NIRA-022 FIX in app/templates/pages/cpm.html. Incomplete plans retain scheduled rows and removal controls. Regression in tests/integration/test_projects.py failed before fix (exit 1), then CPM tests (9) and make check (73 + repeated smoke) passed (exit 0). Static Chrome light/dark checked. Astra and Python 3.10 unverified.
-- No local blocker. Next NIRA-023, Gantt and baseline. F3 in progress.
+- 2026-12-30 · task/NIRA-023 from task/NIRA-022 (202138b), local only, no push.
+- NIRA-023 DONE. F3 gate passed locally. Migrate 016_gantt.sql before use. See app/modules/planning/{gantt,repository,service}.py, projects/routes.py, templates/pages/gantt.html, docs/METRICS.md and docs/adr/0004-gantt.md.
+- Gantt compares current CPM, versioned snapshots and actual status history. Phase milestones keep their own baseline. CPM starts at project creation, Mon–Fri without holidays pending calendar integration.
+- Targeted pytest (Gantt, CPM, sprint close and flow without sprint) exit 0 (17). make check exit 0 (78 tests + repeated smoke). Temporary 015 upgrade/restore, rollback, restart, Chrome HTMX save and light/dark checks passed. Astra and Python 3.10 unverified.
+- No local blocker. Next NIRA-024, company, roles and employee profiles (F4).

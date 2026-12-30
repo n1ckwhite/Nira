@@ -176,3 +176,34 @@ button:disabled { cursor: wait; opacity: .7; }
 .cpm-table th[scope="row"] { min-width: 9rem; white-space: normal; }
 .cpm-table td { white-space: nowrap; }
 .cpm-table button { min-width: max-content; }
+
+.gantt-versions, .gantt-axis { display: flex; gap: var(--s3); }
+.gantt-versions { flex-wrap: wrap; margin-bottom: var(--s2); }
+.gantt-versions [aria-current] { font-weight: 600; color: var(--text); }
+.gantt-axis { justify-content: space-between; min-width: 20rem; }
+.gantt th[scope="rowgroup"] { width: 20%; min-width: 10rem; white-space: normal; }
+.gantt td:first-of-type { width: 1%; white-space: nowrap; padding-block: var(--s1); font-size: var(--text-small); }
+.gantt strong { color: var(--danger); display: block; }
+.gantt-track { position: relative; height: var(--s3); background: var(--hover); color: var(--accent-text); }
+.gantt-track.baseline { color: var(--neutral); }
+.gantt-track.actual { color: var(--success); }
+.gantt-track i { position: absolute; height: 100%; min-width: 2px; background: currentColor; border-radius: var(--s1); }
+.gantt-track :is(.diamond, .start) { display: grid; place-items: center; background: none; }
+.gantt-track .diamond::before { content: "◆"; line-height: 1; }
+.gantt-track .start::before { content: "●"; line-height: 1; }
+@media (max-width: 768px) {
+  .gantt, .gantt tbody, .gantt thead, .gantt tr, .gantt th, .gantt td {
+    display: block;
+    height: auto;
+    min-width: 0;
+  }
+  .gantt thead th:not(:last-child) { display: none; }
+  .gantt-axis { min-width: 0; }
+  .gantt th[scope="rowgroup"], .gantt td:first-of-type {
+    width: 100%;
+    padding-block: var(--s2);
+    white-space: normal;
+    border: 0;
+  }
+  .gantt td:last-child { padding-bottom: var(--s2); }
+}

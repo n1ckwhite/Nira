@@ -61,3 +61,59 @@ def save_schedule(db, pid, action, values):
     }
     db.execute(statements[action], dict(values, pid=pid))
     db.execute("UPDATE projects SET version=version+1 WHERE id=?", (pid,))
+
+
+def project_start(db, pid):
+    return db.execute("""SELECT virtual_date FROM domain_events WHERE project_id=?
+                         AND event_type='project.created' ORDER BY id LIMIT 1""", (pid,)).fetchone()[0]
+
+
+def actual_dates(db, pid, day):
+    rows = db.execute("""
+        SELECT h.issue_id,h.virtual_date,s.category
+        FROM issue_status_history h JOIN issues i ON i.id=h.issue_id
+        JOIN workflow_states s ON s.workflow_id=i.workflow_id AND s.code=h.new_status
+        WHERE i.project_id=? AND h.virtual_date<=? ORDER BY h.event_id""", (pid, day))
+    actual = {}
+    for i, when, category in rows:
+        if category == "active":
+            actual.setdefault(i, dict(start=when, finish=None))["finish"] = None
+        elif i in actual:
+            actual[i]["finish"] = when if category == "done" else None
+    return actual
+
+
+def revisions(db, pid, day):
+    return dict(db.execute("""SELECT b.revision,e.virtual_date FROM gantt_baselines b
+        JOIN domain_events e ON e.id=b.event_id WHERE b.project_id=? AND e.virtual_date<=?
+        ORDER BY b.revision DESC""", (pid, day)))
+
+
+def next_revision(db, pid):
+    return db.execute("SELECT COALESCE(MAX(revision),0)+1 FROM gantt_baselines WHERE project_id=?",
+                      (pid,)).fetchone()[0]
+
+
+def baseline(db, pid, revision):
+    key = pid, revision
+    items = {r["issue_id"]: dict(r, links=[]) for r in db.execute("""
+        SELECT issue_id,start,finish,milestone,critical FROM gantt_items
+        WHERE project_id=? AND revision=? ORDER BY issue_id""", key)}
+    for a, b, lag, critical in db.execute("""
+        SELECT predecessor,successor,lag,critical FROM gantt_links
+        WHERE project_id=? AND revision=? ORDER BY predecessor,successor""", key):
+        items[b]["links"].append((a, lag, critical))
+    return items
+
+
+def save_baseline(db, pid, revision, event, items):
+    db.execute("INSERT INTO gantt_baselines(project_id,revision,event_id) VALUES (?,?,?)", (pid, revision, event))
+    db.executemany("""INSERT INTO gantt_items(project_id,revision,issue_id,start,finish,milestone,critical)
+                      VALUES (?,?,?,?,?,?,?)""",
+                   [(pid, revision, i, r["start"], r["finish"], r["milestone"], r["critical"])
+                    for i, r in items.items()])
+    db.executemany("""INSERT INTO gantt_links(project_id,revision,predecessor,successor,lag,critical)
+                      VALUES (?,?,?,?,?,?)""",
+                   [(pid, revision, a, b, lag, critical) for b, r in items.items()
+                    for a, lag, critical in r["links"]])
+    db.execute("UPDATE projects SET version=version+1 WHERE id=?", (pid,))

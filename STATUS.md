@@ -1,5 +1,10 @@
 # Development status — architecture kit v1.4
 
+## F3 complete (2026-12-30, NIRA-023)
+
+- Migration 016 adds versioned CPM dates, milestones and critical FS edges. Gantt compares a chosen version to the current plan and issue history, with independent phase approval dates. Weekdays only until company calendar integration (ADR-0004).
+- F3 gate passed locally. Targeted pytest exit 0 (17 tests including sprint close, DAG and Kanban without sprint). make check exit 0 (78 tests and repeated smoke). Temporary upgrade from 015, backup restore, rollback and restart passed. Headless Chrome verified HTMX save and responsive light/dark layouts. Astra and Python 3.10 unverified.
+
 ## F3 in progress (2026-12-30, NIRA-022)
 
 - Migration 015 extends existing issue dependencies with FS lag and adds explicit working-day durations. CPM reports early/late offsets, float, critical edges and paths.

@@ -1,0 +1,102 @@
+{% extends "layouts/base.html" %}
+{% set base = '/projects/' ~ project.id ~ '/reports' %}
+{% block title %}Отчёты{% endblock %}
+{% macro value(n, unit='') -%}
+{{ (n|round(2)) ~ unit if n is not none else '—' }}
+{%- endmacro %}
+{% macro definition(term, formula) %}
+<details><summary title="{{ formula }}">{{ term }}</summary><p>{{ formula }}</p></details>
+{% endmacro %}
+{% macro trend(name, chart, labels) %}
+{% set top, series = chart %}
+<section class="sprint">
+  <h2>{{ name }} · SP</h2>
+  {% if series[0][1] or series[1][1] %}
+  <div class="report-legend">
+    {% for label in labels %}<span class="{{ 'info' if loop.first else 'success' }}">{{ label }}</span>{% endfor %}
+  </div>
+  <svg class="report-chart" viewBox="0 0 810 200" role="img" aria-label="{{ name }} в SP, значения в таблице">
+    <g transform="translate(68 16)">
+      <path class="axis" d="M0 0 H720 M0 160 H720"/>
+      <text x="-8" y="5" text-anchor="end">{{ value(top) }}</text>
+      <text x="-8" y="165" text-anchor="end">0</text>
+      {% for path, points in series %}
+      {% set series_label = labels[loop.index0] %}
+      <g class="{{ 'info' if loop.first else 'success' }}">
+        <path d="{{ path }}" fill="none" stroke="currentColor" stroke-width="2.5"{% if loop.last %} stroke-dasharray="6 4"{% endif %}/>
+        {% for x,y,day,n in points %}
+        <circle cx="{{ x }}" cy="{{ y }}" r="{{ 3 if days|length < 60 else 1.5 }}" fill="currentColor">
+          <title>{{ day }} · {{ series_label }} · {{ value(n) }} SP</title>
+        </circle>
+        {% endfor %}
+      </g>
+      {% endfor %}
+    </g>
+  </svg>
+  <div class="gantt-axis"><time>{{ days[0].day }}</time>{% if days|length > 1 %}<time>{{ days[-1].day }}</time>{% endif %}</div>
+  {% else %}<p>Нет оценок для графика.</p>{% endif %}
+</section>
+{% endmacro %}
+{% block content %}
+<h1>Отчёты · {{ project.key }}</h1>
+<nav class="inbox-filters" aria-label="Выбор проекта">
+  {% for p in projects %}
+  <a href="/projects/{{ p.id }}/reports{% if not error %}?start={{ start }}&amp;end={{ end }}{% endif %}"
+     {% if p.id == project.id %}aria-current="page"{% endif %}>{{ p.key }} · {{ p.name }}</a>
+  {% endfor %}
+</nav>
+<form class="report-filters" action="{{ base }}" method="get">
+  {% if scrum %}
+  <label>Область отчёта
+    <select name="sprint">
+      <option value="">Весь проект · поток</option>
+      {% for s in sprints %}
+      <option value="{{ s.id }}"{% if s.id == sid %} selected{% endif %}>Спринт №{{ s.id }} · {{ s.start_date }} — {{ s.end_date }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  <label>С даты<input name="start" type="date" value="{{ start }}" max="{{ virtual_date }}" required></label>
+  <label>По дату включительно<input name="end" type="date" value="{{ end }}" max="{{ virtual_date }}" required></label>
+  <button>Применить</button><a href="{{ base }}">Сбросить</a>
+</form>
+{% if error %}<p role="alert">{{ error }}</p>
+{% else %}
+<p>На {{ end }} · {{ project.methodology }} · {{ 'Спринт №' ~ sid if sid else 'Весь проект' }} · до {{ limit }} дней</p>
+{% if unplanned %}
+  <p>На выбранную дату спринт ещё не запланирован.</p>
+{% elif sid %}
+  <p><strong>Цель спринта</strong> · {{ sprint.goal }}</p>
+  {% if not sprint.started %}<p>Спринт ещё не начался.</p>
+  {% else %}
+  <dl class="report-stats">
+    <div><dt>Velocity</dt><dd>{{ value(sprint.velocity_sp, ' SP') }}</dd></div>
+    <div><dt>На старте</dt><dd>{{ value(sprint.baseline_sp, ' SP') }}</dd></div>
+    <div><dt>Старт</dt><dd>{{ sprint.started }}</dd></div>
+    <div><dt>Закрытие</dt><dd>{{ sprint.closed or '—' }}</dd></div>
+  </dl>
+  <p>Период ограничивает графики. Velocity всего спринта доступна после закрытия при наличии оценок.</p>
+  {% if days %}
+  {{ trend('Burnup', burnup, ('Объём', 'Принято')) }}
+  {{ trend('Burndown', burndown, ('Осталось', 'Идеальный остаток')) }}
+  <section class="sprint" tabindex="0" aria-label="Данные спринта">
+    <h2>Спринт по дням · SP</h2>
+    <table><thead><tr><th>Дата</th><th>Объём</th><th>Принято</th><th>Осталось</th><th>Идеальный остаток</th></tr></thead>
+    <tbody>{% for d in days %}
+      <tr><th scope="row">{{ d.day }}</th><td>{{ value(d.scope_sp) }}</td><td>{{ value(d.done_sp) }}</td><td>{{ value(d.remaining_sp) }}</td><td>{{ value(d.ideal_sp) }}</td></tr>
+    {% endfor %}</tbody></table>
+    <p>Прочерк означает, что данных недостаточно. Идеальный остаток округлён до сотых.</p>
+  </section>
+  {% else %}<p>В выбранном периоде нет дней спринта.</p>{% endif %}
+  {% endif %}
+  <section class="sprint">
+    <h2>Словарь и формулы · v{{ sprint.definition_version }}</h2>
+    {{ definition('Velocity', 'Сумма SP, зачтённых при закрытии за впервые принятые задачи без дочерних, оставшиеся в Done. Повторная приёмка не даёт нового зачёта.') }}
+    {{ definition('Burnup', 'Объём — сумма SP задач без дочерних, кроме эпиков. Принято — SP таких задач в Done. Отмена не исключает задачу из состава.') }}
+    {{ definition('Burndown', 'Остаток — сумма SP ожидающих и активных задач без дочерних, кроме эпиков. Идеальная линия убывает от объёма на старте до нуля к плановому концу.') }}
+  </section>
+{% else %}
+  {% include "components/flow_report.html" %}
+{% endif %}
+{% endif %}
+{% endblock %}

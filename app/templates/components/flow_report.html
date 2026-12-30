@@ -1,0 +1,64 @@
+{% if not flow.items %}
+<p>Нет задач на выбранную дату.</p>
+{% else %}
+<dl class="report-stats">
+  <div><dt>Throughput</dt><dd>{{ flow.throughput }}</dd></div>
+  <div><dt>Повторно принято</dt><dd>{{ flow.rework }}</dd></div>
+  <div><dt>WIP на {{ end }}</dt><dd>{{ flow.days[-1].wip }}</dd></div>
+  <div><dt>Всего задач</dt><dd>{{ flow.days[-1].scope_count }}</dd></div>
+</dl>
+<section class="sprint">
+  <h2>Диаграмма потока · CFD · задачи</h2>
+  <div class="report-legend">
+    {% for label, color in statuses.values() %}<span class="{{ color }}">{{ label }}</span>{% endfor %}
+  </div>
+  {% set width = 720 / flow.days|length %}
+  <svg class="report-chart" viewBox="0 0 810 200" role="img" aria-label="Число задач по статусам на конец дня, данные в таблице">
+    <g transform="translate(68 16)">
+      <path class="axis" d="M0 0 H720 M0 160 H720"/>
+      <text x="-8" y="5" text-anchor="end">{{ peak }}</text>
+      <text x="-8" y="165" text-anchor="end">0</text>
+      {% for d in flow.days %}
+      <g transform="translate({{ (loop.index0 * width)|round(3) }} 0)">
+        {% set stack = namespace(total=0) %}
+        {% for code,n in d.status_counts|reverse if n %}
+        {% set stack.total = stack.total + n %}
+        <rect class="{{ statuses[code][1] }}" fill="currentColor" width="{{ width|round(3) }}"
+              y="{{ (160 - 160 * stack.total / peak)|round(3) }}" height="{{ (160 * n / peak)|round(3) }}">
+          <title>{{ d.day }} · {{ statuses[code][0] }} · {{ n }}</title>
+        </rect>
+        {% endfor %}
+      </g>
+      {% endfor %}
+    </g>
+  </svg>
+  <div class="gantt-axis"><time>{{ start }}</time>{% if start != end %}<time>{{ end }}</time>{% endif %}</div>
+</section>
+<section class="sprint" tabindex="0" aria-label="Данные потока">
+  <h2>Статусы по дням · задачи</h2>
+  <table><thead><tr><th>Дата</th>{% for label,color in statuses.values() %}<th>{{ label }}</th>{% endfor %}<th>WIP</th><th>Всего</th></tr></thead>
+  <tbody>{% for d in flow.days %}
+    <tr><th scope="row">{{ d.day }}</th>{% for code,n in d.status_counts %}<td>{{ n }}</td>{% endfor %}<td>{{ d.wip }}</td><td>{{ d.scope_count }}</td></tr>
+  {% endfor %}</tbody></table>
+</section>
+<section class="sprint" tabindex="0" aria-label="Длительности задач">
+  <h2>Длительности · календарные дни</h2>
+  <p>Lead и Cycle рассчитаны для задач в Done с последней приёмкой в периоде. Прочерк означает, что показатель не определён.</p>
+  <table><thead><tr><th>Задача</th><th>Статус</th><th>Lead time</th><th>Cycle time</th><th>Aging WIP</th><th>Блокировка</th></tr></thead>
+  <tbody>{% for item in flow.items %}
+    <tr><th scope="row"><a href="/projects/{{ project.id }}/issues/{{ item.number }}">{{ project.key }}-{{ item.number }}</a></th>
+    <td>{{ statuses[item.status][0] }}{% if item.blocked %} · заблокировано{% endif %}</td>
+    <td>{{ value(item.lead_days) }}</td><td>{{ value(item.cycle_days) }}</td><td>{{ value(item.aging_days) }}</td><td>{{ item.blocked_days }}</td></tr>
+  {% endfor %}</tbody></table>
+</section>
+{% endif %}
+<section class="sprint">
+  <h2>Словарь и формулы · v{{ flow.definition_version }}</h2>
+  {{ definition('CFD', 'Число задач каждого статуса на конец дня. Сумма всех статусов равна числу задач проекта, включая отменённые.') }}
+  {{ definition('Throughput и повторная приёмка', 'Число уникальных задач без дочерних, кроме эпиков, впервые принятых за период. Повторно принятые за период считаются отдельно, по одному разу.') }}
+  {{ definition('WIP', 'Сумма задач в работе, на проверке кода и в QA, включая заблокированные.') }}
+  {{ definition('Lead time', 'Последняя приёмка Done минус дата регистрации. Приёмка служит приближением к поставке.') }}
+  {{ definition('Cycle time', 'Последняя приёмка Done минус первый переход в работу, включая ожидание и блокировки.') }}
+  {{ definition('Aging WIP', 'Дата отчёта минус первый переход в работу для активных задач.') }}
+  {{ definition('Блокировка', 'Сумма дней в блокировке с регистрации до даты отчёта. Совпадающие интервалы учитываются один раз.') }}
+</section>

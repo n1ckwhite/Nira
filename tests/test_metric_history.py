@@ -21,7 +21,7 @@ def set_day(path, day):
 
 @pytest.fixture
 def path(tmp_path):
-    path = tmp_path / "metrics.db"
+    path = tmp_path / "nira.sqlite3"
     migrate(path)
     with connect(path) as db:
         db.execute("INSERT INTO workspaces(id,name,virtual_date) VALUES (1,'NIRA',?)", (DAY,))
@@ -326,3 +326,85 @@ def test_flow_limits_inclusive_period(path):
     for start in ("2031-05-03", "0001-01-01"):
         with pytest.raises(ValueError, match="366"):
             flow(1, start, DAY)
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.fixture
+async def client(path):
+    import httpx
+
+    from app.config import Settings
+    from app.main import create_app
+
+    transport = httpx.ASGITransport(app=create_app(Settings(path.parent)))
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as session:
+        yield session
+
+
+@pytest.mark.anyio
+async def test_reports_flow_history_and_filters(client, path):
+    url = "/projects/1/reports"
+    empty = await client.get(url)
+    assert empty.status_code == 200 and "Нет задач" in empty.text and "<svg" not in empty.text
+    assert 'href="/projects/2/reports' in empty.text
+    issues = IssueService(path)
+    issues.create(1, TASK)
+    set_day(path, NEXT)
+    finish(issues, 1, 1)
+    past = await client.get(url, params={"start": DAY, "end": DAY}, headers={"HX-Request": "true"})
+    assert past.status_code == 200 and "<html" not in past.text
+    assert "<svg" in past.text and "<table" in past.text and "ONE-1" in past.text
+    assert "Throughput</dt><dd>0" in past.text and "Lead time" in past.text
+    current = await client.get(url)
+    assert "Throughput</dt><dd>1" in current.text
+    assert "<td>1</td><td>0</td><td>—</td><td>0</td>" in current.text
+    for query in ("start=0001-01-01", "end=2033-01-01", "start=bad", "start=20320503",
+                  "end=2032-05-01&start=2032-05-02", "end=&end=2032-05-03"):
+        response = await client.get(f"{url}?{query}", headers={"HX-Request": "true"})
+        assert response.status_code == 422 and 'role="alert"' in response.text
+    assert (await client.get("/projects/999/reports")).status_code == 404
+
+
+@pytest.mark.anyio
+async def test_reports_sprint_scope_and_methodology(client, path):
+    ProjectService(path).create(ProjectCreate(key="KAN", name="Поток", methodology="Kanban"))
+    assert 'name="sprint"' not in (await client.get("/projects/3/reports")).text
+    sprints = SprintService(path)
+    sid = sprints.plan(1, SprintPlan(goal="Поиск", start_date=DAY, end_date="2032-05-07"))
+    url = f"/projects/1/reports?sprint={sid}"
+    assert (await client.get(f"/projects/2/reports?sprint={sid}")).status_code == 404
+    assert (await client.get(f"/projects/3/reports?sprint={sid}")).status_code == 404
+    earlier = await client.get(url + "&end=2032-05-02")
+    assert earlier.status_code == 200 and "ещё не запланирован" in earlier.text
+    assert "Поиск" not in earlier.text
+    assert "Спринт ещё не начался" in (await client.get(url)).text
+    issues = IssueService(path)
+    issues.create(1, TASK)
+    estimate(issues, 1, 5, None)
+    sprints.change_scope(1, sid, SprintMember(expected_version=1, number=1, issue_version=2), add=True)
+    sprints.start(1, sid, Versioned(expected_version=2))
+    active = await client.get(url)
+    assert "Поиск" in active.text and "Velocity</dt><dd>—" in active.text
+    assert "Burndown" in active.text and "Burnup" in active.text and "<svg" in active.text
+    set_day(path, NEXT)
+    finish(issues, 1, 3)
+    sprints.close(1, sid, Versioned(expected_version=8))
+    closed = await client.get(url + "&start=" + NEXT, headers={"HX-Request": "true"})
+    assert "Velocity</dt><dd>5 SP" in closed.text and "<table" in closed.text
+    assert f"<th scope=\"row\">{DAY}" not in closed.text
+    assert "Velocity</dt><dd>—" in (await client.get(url + "&end=" + DAY)).text
+
+
+def test_report_chart_breaks_at_missing_estimates():
+    from app.modules.metrics.reports import trend
+    from app.modules.metrics.service import ScrumDay
+
+    days = [ScrumDay(DAY, 3, 0, 3, 3), ScrumDay(NEXT, None, None, None, 2),
+            ScrumDay("2032-05-05", 3, 3, 0, 1)]
+    top, (actual, ideal) = trend(days, ("remaining_sp", "ideal_sp"))
+    assert top == 3 and actual[0].count("M") == 2 and "L" not in actual[0]
+    assert actual[1][-1][-1] == 0 and ideal[0].count("L") == 2

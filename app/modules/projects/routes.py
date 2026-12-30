@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from app.core.forms import FormData, is_partial
 from app.modules.company.capacity import CapacityError
 from app.modules.company.service import CompanyService, InvalidMembership, KINDS
+from app.modules.metrics.reports import report_context
 from app.modules.planning.domain import InvalidDependency, InvalidPackage
 from app.modules.planning.service import PlanningService
 from app.modules.simulation.service import InvalidScenario, ScenarioService, SimulationService
@@ -585,6 +586,18 @@ def cpm_command(request: Request, project_id: str, action: str, data: FormData):
     if is_partial(request):
         return cpm_page(request, pid)
     return RedirectResponse(f"/projects/{pid}/cpm", status_code=303)
+
+
+@router.get("/projects/{project_id}/reports", response_class=HTMLResponse)
+def reports(request: Request, project_id: str, sprint: str = ""):
+    context = report_context(request.app.state.settings.database_path, identifier(project_id),
+                             identifier(sprint) if sprint else None, request.query_params)
+    context.update(partial=is_partial(request), page="reports")
+    headers = {"Cache-Control": "no-store", "Vary": "HX-Request"}
+    if context.get("error"):
+        headers["HX-Push-Url"] = "false"
+    return templates.TemplateResponse(request=request, name="pages/reports.html", context=context,
+                                      status_code=422 if context.get("error") else 200, headers=headers)
 
 
 def gantt_page(request, pid, revision=None, status=200, error=None):

@@ -1,0 +1,37 @@
+{% extends "layouts/base.html" %}
+{% block title %}Сценарий SaaS{% endblock %}
+{% block content %}
+<div class="backlog-heading"><h1>Сценарий SaaS</h1><a href="/projects">Все проекты</a></div>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if scenario %}
+{% set plan = scenario.project %}
+<h2>{{ plan.name }}</h2>
+<p>{{ plan.goal }}</p>
+<p>{{ plan.key }} · {{ plan.methodology }} · Старт {{ virtual_date }} · Версия схемы {{ scenario.schema_version }} · Seed {{ scenario.seed }}</p>
+{% if existing %}
+<p>Ключ {{ plan.key }} уже занят. <a href="/projects/{{ existing.id }}">Открыть проект «{{ existing.name }}»</a></p>
+{% else %}
+<div class="columns">
+  <section>
+    <h2>Бэклог</h2>
+    <ol>{% for issue in scenario.backlog %}
+      <li><strong>{{ issue.title }}</strong> · {{ issue.type }} · {{ issue.priority }}
+        <p>{{ issue.description }}</p></li>
+    {% endfor %}</ol>
+  </section>
+  <section>
+    <h2>Команда</h2>
+    <p>{% if company.name %}В компанию «{{ company.name }}» добавятся новые сотрудники.{% else %}Будет создана компания «{{ scenario.company }}».{% endif %}</p>
+    <ul>{% for member in scenario.team %}
+      <li>{{ member.name }} · {{ member.seniority }} {{ member.role }} · {{ '%d,%02d'|format(member.rate_kopecks // 100, member.rate_kopecks % 100) }} ₽/час</li>
+    {% endfor %}</ul>
+    <form method="post" action="/scenarios/saas" hx-post="/scenarios/saas" hx-disabled-elt="find button">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="preview" value="{{ preview }}">
+      <button>Создать проект и команду</button>
+    </form>
+  </section>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

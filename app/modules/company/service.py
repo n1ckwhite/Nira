@@ -10,7 +10,7 @@ from app.modules.projects.service import NotFound, StaleVersion
 
 from . import repository as repo
 from .capacity import CapacityError, capacity, default_minutes, period
-from .schemas import Absence, Company, Edit, Meeting, Member, Minutes, Profile, ROLES
+from .schemas import Absence, Company, Edit, Meeting, Member, Minutes, Profile, ProfileFields, ROLES
 
 
 KINDS = {"workday": "Рабочий день", "vacation": "Отпуск", "sick": "Больничный",
@@ -80,7 +80,6 @@ class CompanyService:
         if not schema or not self.path.is_file():
             raise NotFound
         command = schema.model_validate(data)
-        values = command.model_dump(exclude={"expected_version"})
         with unit_of_work(self.path) as db:
             _, company, people = self._context(db, pid)
             if command.expected_version != company["version"]:
@@ -103,12 +102,7 @@ class CompanyService:
                             raise InvalidMembership(
                                 f"Перед выходом из последнего проекта отмените запись «{KINDS[kind]}» за {day}."
                             )
-            if isinstance(command, Profile):
-                values["employee_id"] = repo.save_profile(db, projects.WORKSPACE, values)
-            result = dict(values, version=company["version"] + 1)
-            event = projects.audit(db, pid, "company." + action, result)
-            repo.record_change(db, projects.WORKSPACE, pid, action, values, event)
-            return dict(event_id=event, version=result["version"], employee_id=values.get("employee_id"))
+            return record_command(db, pid, company, action, command)
 
     @staticmethod
     def _validate(person, pid, action):
@@ -216,3 +210,13 @@ class CompanyService:
                                   **command.model_dump(exclude={"expected_version"})))
             repo.bump_version(db, workspace)
             return dict(version=version, event_id=event)
+
+
+def record_command(db, pid, company, action, command):
+    values = command.model_dump(exclude={"expected_version"})
+    if isinstance(command, ProfileFields):
+        values["employee_id"] = repo.save_profile(db, projects.WORKSPACE, values)
+    result = dict(values, version=company["version"] + 1)
+    event = projects.audit(db, pid, "company." + action, result)
+    repo.record_change(db, projects.WORKSPACE, pid, action, values, event)
+    return dict(event_id=event, version=result["version"], employee_id=values.get("employee_id"))

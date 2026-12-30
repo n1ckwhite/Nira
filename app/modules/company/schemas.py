@@ -3,7 +3,7 @@ from typing import Literal, get_args
 
 from pydantic import Field, field_validator
 
-from app.modules.projects.schemas import Versioned
+from app.modules.projects.schemas import Command, Versioned
 
 Role = Literal["CEO", "CTO", "Head PM", "Mentor", "PO", "Product Manager", "SM", "BA", "SA",
                "Tech Lead", "BE", "FE", "QA", "QA Lead", "UX", "DevOps", "Customer", "Stakeholder"]
@@ -27,7 +27,7 @@ class Member(Versioned):
         return cls.positive_integer(value)
 
 
-class Profile(Versioned):
+class ProfileFields(Command):
     name: str = Field(min_length=1, max_length=120)
     role: Role
     seniority: str = Field(min_length=1, max_length=60)
@@ -41,7 +41,7 @@ class Profile(Versioned):
     @field_validator("productivity", "morale", "fatigue", mode="before")
     @classmethod
     def percent(cls, value):
-        return cls.positive_integer(value)
+        return Versioned.positive_integer(value)
 
     @field_validator("rate_kopecks", mode="before")
     @classmethod
@@ -59,6 +59,10 @@ class Profile(Versioned):
         if any(len(s) > 80 for s in items) or len(result) > 500:
             raise ValueError("Invalid skills")
         return result
+
+
+class Profile(ProfileFields, Versioned):
+    pass
 
 
 class Edit(Profile, Member):

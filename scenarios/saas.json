@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "seed": 26001,
+  "start_day": "2032-05-03",
+  "company": "Студия Парус",
+  "project": {
+    "key": "SAAS",
+    "name": "SaaS · Уведомления о продлении подписки",
+    "methodology": "Kanban",
+    "goal": "Дать администраторам команд возможность заранее узнать о продлении подписки и выбрать получателя напоминаний."
+  },
+  "team": [
+    {"name":"Лада","role":"BE","seniority":"Middle","skills":"Python, очереди","rate":"1800","productivity":100,"morale":85,"fatigue":100},
+    {"name":"Мир","role":"FE","seniority":"Middle","skills":"Формы, доступность","rate":"1600","productivity":95,"morale":90,"fatigue":100},
+    {"name":"Рута","role":"QA","seniority":"Senior","skills":"Регрессия, API","rate":"1900","productivity":110,"morale":85,"fatigue":95}
+  ],
+  "backlog": [
+    {"type":"Story","priority":"High","title":"Выбрать получателя уведомлений","description":"Администратор выбирает участника своей команды. После обновления страницы выбор сохраняется."},
+    {"type":"Task","priority":"High","title":"Отправить напоминание за семь дней","description":"Одно письмо на цикл продления. Исключить отменённые подписки и повторную отправку при перезапуске."},
+    {"type":"Task","priority":"Medium","title":"Проверить смену тарифа перед продлением","description":"Проверить сумму, дату и получателя после смены тарифа. Убедиться, что данные других команд недоступны."}
+  ]
+}

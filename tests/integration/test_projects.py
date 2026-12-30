@@ -1935,3 +1935,83 @@ async def test_calendar_conflict_draft(web, kind, extra, headers):
     assert f"/calendar/{kind}?" in draft and 'name="expected_version" value="4"' in draft
     assert 'value="75"' in draft and f'value="{next(iter(extra.values()))}"' in draft
     assert (await browser.post(url, data=form | dict(expected_version=4))).status_code == 303
+
+
+async def preview_saas(browser):
+    response = await browser.get("/scenarios/saas")
+    assert response.status_code == 200 and "SaaS" in response.text
+    return {"preview": re.search('name="preview" value="([^"]+)"', response.text)[1]}
+
+
+async def test_saas_offline(web):
+    browser, token, settings = web
+    url = "/scenarios/saas"
+    assert url in (await browser.get("/projects")).text
+    form = await preview_saas(browser)
+    with connect(settings.database_path) as db:
+        assert not db.execute("SELECT id FROM projects").fetchall()
+        assert not db.execute("SELECT id FROM scenarios").fetchall()
+    assert (await browser.post(url, data=form)).status_code == 403
+    form.update(token)
+    assert (await browser.post(url, data=form | {"seed": "1"})).status_code == 422
+    result = await browser.post(url, data=form, headers=HX)
+    assert result.status_code == 200 and result.headers["HX-Push-Url"] == "/projects/1"
+    assert "SAAS-3" in result.text
+    assert (await browser.post(url, data=form)).status_code == 409
+    async with client(settings) as restarted:
+        assert "SAAS-3" in (await restarted.get("/projects/1")).text
+        assert "Лада" in (await restarted.get("/projects/1/team")).text
+    with connect(settings.database_path) as db:
+        seed, day, raw = db.execute("""SELECT seed,start_day,template_json FROM scenario_instances i
+                                      JOIN scenarios s ON s.id=i.scenario_id""").fetchone()
+        assert seed == json.loads(raw)["seed"] == 26001
+        assert day == "2032-05-03"
+        assert db.execute("SELECT COUNT(*) FROM project_members").fetchone() == (3,)
+        assert db.execute("SELECT COUNT(*) FROM domain_events WHERE event_type='issue.created'").fetchone() == (3,)
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+
+async def test_saas_stale_and_rollback(web):
+    browser, token, settings = web
+    url = "/scenarios/saas"
+    stale = token | await preview_saas(browser)
+    await browser.post("/projects", data=token | PROJECT)
+    await browser.post("/projects/1/team/company", data=token | dict(name="Студия", expected_version=1))
+    with connect(settings.database_path) as db:
+        db.execute("UPDATE workspaces SET virtual_date='2034-01-02'")
+        assert (await browser.post(url, data=stale)).status_code == 409
+        form = token | await preview_saas(browser)
+        db.execute("""CREATE TRIGGER fail_instance BEFORE INSERT ON scenario_instances
+                      BEGIN SELECT RAISE(ABORT, 'instance failed'); END""")
+        before = db.execute("SELECT COUNT(*) FROM domain_events").fetchone()
+        with pytest.raises(sqlite3.IntegrityError, match="instance failed"):
+            await browser.post(url, data=form)
+        assert before == db.execute("SELECT COUNT(*) FROM domain_events").fetchone()
+        for table in ("scenarios", "employees", "issues"):
+            assert not db.execute(f"SELECT * FROM {table}").fetchall()
+        assert db.execute("SELECT id FROM projects").fetchall() == [(1,)]
+        db.execute("DROP TRIGGER fail_instance")
+        result = await browser.post(url, data=form)
+        assert result.status_code == 303 and result.headers["location"] == "/projects/2"
+        assert db.execute("SELECT name FROM companies").fetchone() == ("Студия",)
+        assert db.execute("SELECT start_day FROM scenario_instances").fetchone() == ("2034-01-02",)
+
+
+async def test_saas_template_change(web, tmp_path, monkeypatch):
+    from app.modules.simulation import service
+
+    browser, token, settings = web
+    url = "/scenarios/saas"
+    form = token | await preview_saas(browser)
+    template = tmp_path / "saas.json"
+    changed = json.loads(service.SAAS.read_bytes())
+    changed["project"]["goal"] = "<script>unsafe()</script>"
+    template.write_text(json.dumps(changed))
+    monkeypatch.setattr(service, "SAAS", template)
+    result = await browser.post(url, data=form, headers=HX)
+    assert result.status_code == 409 and "&lt;script&gt;unsafe()" in result.text
+    template.write_text("{")
+    assert (await browser.get(url)).status_code == 422
+    assert (await browser.post(url, data=form)).status_code == 422
+    with connect(settings.database_path) as db:
+        assert not db.execute("SELECT id FROM projects").fetchall()

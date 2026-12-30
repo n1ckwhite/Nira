@@ -88,6 +88,22 @@ class Created:
     version: int = 1
 
 
+def create_project(db, data: ProjectCreate) -> Created:
+    project_id = repo.insert_project(db, data)
+    if project_id is None:
+        raise DuplicateKey
+    repo.copy_workflow(db, project_id)
+    event = repo.audit(db, project_id, "project.created", data.model_dump() | {"state": "Draft"})
+    return Created(project_id, event)
+
+
+def create_issue(db, project_id: int, data: IssueCreate) -> Created:
+    issue_id, number = repo.insert_issue(db, project_id, data)
+    payload = data.model_dump() | {"number": number, "state": "backlog"}
+    event = repo.audit(db, project_id, "issue.created", payload, issue_id)
+    return Created(issue_id, event, number)
+
+
 @dataclass
 class ProjectService:
     path: Path
@@ -95,12 +111,7 @@ class ProjectService:
     def create(self, data: ProjectCreate) -> Created:
         with unit_of_work(self.path) as db:
             repo.initialize_workspace(db, date.today().isoformat())
-            project_id = repo.insert_project(db, data)
-            if project_id is None:
-                raise DuplicateKey
-            repo.copy_workflow(db, project_id)
-            event = repo.audit(db, project_id, "project.created", data.model_dump() | {"state": "Draft"})
-            return Created(project_id, event)
+            return create_project(db, data)
 
     def overview(self) -> dict:
         if not self.path.is_file():
@@ -187,10 +198,7 @@ class IssueService:
             db.row_factory = Row
             if not repo.projects(db, project_id):
                 raise NotFound
-            issue_id, number = repo.insert_issue(db, project_id, data)
-            payload = data.model_dump() | {"number": number, "state": "backlog"}
-            event = repo.audit(db, project_id, "issue.created", payload, issue_id)
-            return Created(issue_id, event, number)
+            return create_issue(db, project_id, data)
 
     def move(self, project_id: int, number: int, data: IssueMove) -> Moved | None:
         with unit_of_work(self.path) as db:

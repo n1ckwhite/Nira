@@ -1,6 +1,11 @@
 # Development status — architecture kit v1.4
 
-## F4 in progress (2026-12-30, NIRA-025)
+## F4 in progress (2026-12-30, NIRA-026)
+
+- Migration 019 stores validated scenario templates, instance seed, start day and project audit links. Projects offers an offline SaaS preview and atomic creation with team and backlog.
+- Targeted pytest exit 0 (24). make check exit 0 (114 tests + repeated smoke). Temporary upgrade from 018, restore, rollback, stale preview and restart passed. Chrome preview checked at 1150 and 390px. Astra and Python 3.10 unverified.
+
+### NIRA-025
 
 - Migration 018 adds shared calendar exceptions, absences, meetings, other commitments, approved overtime and project allocations in minutes. Team shows current capacity. Gantt uses company workdays and keeps baseline dates.
 - Targeted pytest exit 0 (26). make check exit 0 (99 tests + repeated smoke). Temporary upgrade from 017, restore, rollback, restart and cross-project limits passed. Chrome checked calendar, team and Gantt in light desktop and dark 390px views. Astra and Python 3.10 unverified.

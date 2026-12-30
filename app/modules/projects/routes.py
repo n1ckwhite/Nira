@@ -13,6 +13,7 @@ from app.modules.company.capacity import CapacityError
 from app.modules.company.service import CompanyService, InvalidMembership, KINDS
 from app.modules.planning.domain import InvalidDependency, InvalidPackage
 from app.modules.planning.service import PlanningService
+from app.modules.simulation.service import InvalidScenario, ScenarioService
 
 from .schemas import (
     BacklogEdit, BoardMove, CARDS, IssueComment, IssueCreate, IssueDetails, IssueMove,
@@ -705,3 +706,30 @@ def calendar_change(request: Request, project_id: str, kind: str, data: FormData
         response.headers["HX-Replace-Url"] = url
         return response
     return RedirectResponse(url, status_code=303)
+
+
+def scenario_page(request, status=200, error=None):
+    try:
+        context = ScenarioService(request.app.state.settings.database_path).preview()
+    except InvalidScenario:
+        context = {}
+        status, error = 422, "Не удалось прочитать сценарий SaaS. Проверьте файл и версию схемы."
+    context.update(partial=is_partial(request), page="projects", csrf=request.app.state.csrf, error=error)
+    return templates.TemplateResponse(request=request, name="pages/scenario.html", context=context,
+                                      status_code=status, headers={"Cache-Control": "no-store", "Vary": "HX-Request"})
+
+
+@router.get("/scenarios/saas", response_class=HTMLResponse)
+def preview_saas(request: Request):
+    return scenario_page(request)
+
+
+@router.post("/scenarios/saas")
+def start_saas(request: Request, data: FormData):
+    try:
+        pid = ScenarioService(request.app.state.settings.database_path).instantiate(data)
+    except StaleVersion:
+        return scenario_page(request, 409, "Данные изменились. Проверьте обновлённый сценарий.")
+    except InvalidScenario:
+        return scenario_page(request, 422, "Проверьте форму подтверждения.")
+    return created(request, pid)

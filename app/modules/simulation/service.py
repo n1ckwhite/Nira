@@ -1,0 +1,80 @@
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
+from sqlite3 import Row
+
+from app.db.connection import connect
+from app.db.uow import unit_of_work
+from app.modules.company import repository as company
+from app.modules.company.schemas import Company
+from app.modules.company.service import record_command
+from app.modules.projects import repository as projects
+from app.modules.projects.service import NotFound, StaleVersion, create_issue, create_project
+
+from .repository import save_instance
+from .scenarios import parse_scenario
+
+SAAS = Path(__file__).resolve().parents[3] / "scenarios" / "saas.json"
+
+
+class InvalidScenario(ValueError):
+    pass
+
+
+def load_saas():
+    try:
+        with SAAS.open("rb") as source:
+            raw = source.read(65537)
+        return parse_scenario(raw), raw.decode("utf-8")
+    except (OSError, ValueError, RecursionError) as exc:
+        raise InvalidScenario from exc
+
+
+def context(db, scenario, raw):
+    db.row_factory = Row
+    current = company.company(db, projects.WORKSPACE)
+    day = projects.virtual_date(db) or scenario.start_day
+    existing = next((p for p in projects.projects(db) if p["key"] == scenario.project.key), None)
+    preview = sha256(f'{current["version"]}:{day}:{raw}'.encode()).hexdigest()
+    return dict(scenario=scenario, company=current, virtual_date=day, preview=preview, existing=existing)
+
+
+@dataclass
+class ScenarioService:
+    path: Path
+
+    def preview(self):
+        if not self.path.is_file():
+            raise NotFound
+        scenario, raw = load_saas()
+        with connect(self.path) as db:
+            db.execute("BEGIN")
+            return context(db, scenario, raw)
+
+    def instantiate(self, data):
+        if not self.path.is_file():
+            raise NotFound
+        if data.keys() != {"preview"}:
+            raise InvalidScenario
+        scenario, raw = load_saas()
+        workspace = projects.WORKSPACE
+        with unit_of_work(self.path) as db:
+            state = context(db, scenario, raw)
+            if data["preview"] != state["preview"] or state["existing"]:
+                raise StaleVersion
+            day = state["virtual_date"]
+            projects.initialize_workspace(db, day)
+            pid = create_project(db, scenario.project).id
+            current = state["company"]
+            if not current["name"]:
+                command = Company(name=scenario.company, expected_version=current["version"])
+                record_command(db, pid, current, "company", command)
+            employees = []
+            for profile in scenario.team:
+                result = record_command(db, pid, company.company(db, workspace), "create", profile)
+                employees.append(result["employee_id"])
+            issues = [create_issue(db, pid, issue).id for issue in scenario.backlog]
+            event = projects.audit(db, pid, "scenario.created", dict(schema_version=scenario.schema_version,
+                                   seed=scenario.seed, employees=employees, issues=issues))
+            save_instance(db, workspace, pid, scenario, raw, day, event)
+            return pid

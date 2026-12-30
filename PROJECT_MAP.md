@@ -12,7 +12,7 @@ This map indexes ownership rather than duplicating every filename. Update actual
 | Project and issue creation, lists and details | app/modules/projects/ (sprints planned) | MASTER_SPEC F02–F05 |
 | Planning | planned app/modules/planning/ | docs/METRICS.md |
 | Company | planned app/modules/company/ | docs/SIMULATION.md |
-| Simulation | planned app/modules/simulation/, scenarios/ | docs/SIMULATION.md |
+| Simulation | app/modules/simulation/, scenarios/ | docs/SIMULATION.md |
 | AI and comms | planned app/integrations/llm/, app/modules/communication/ | docs/AI.md |
 | Management | planned app/modules/management/ | MASTER_SPEC F13–F16 |
 | Reports | planned app/modules/metrics/ | docs/METRICS.md |

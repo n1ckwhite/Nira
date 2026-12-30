@@ -30,9 +30,12 @@ class LLMRequest(Payload):
         return self
 
 
+TokenCount = Annotated[int, Field(strict=True, ge=0, le=2**63 - 1)]
+
+
 class Usage(Payload):
-    input_tokens: int = Field(strict=True, ge=0)
-    output_tokens: int = Field(strict=True, ge=0)
+    input_tokens: TokenCount
+    output_tokens: TokenCount
 
 
 class LLMResult(Payload):

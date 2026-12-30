@@ -94,6 +94,23 @@ def test_failure_redaction_and_retry(path, caplog, error, code):
     assert LLMService(path).retry(request().request_id, 1).status == "succeeded"
 
 
+@pytest.mark.parametrize("counter", ["input_tokens", "output_tokens"])
+def test_oversized_usage_is_recoverable_after_restart(path, counter):
+    class OversizedUsage(FakeProvider):
+        def generate(self, data):
+            usage = {"input_tokens": 1, "output_tokens": 1}
+            usage[counter] = 10**4500
+            return LLMResult(status="succeeded", provider_model=self.name, text="ok", usage=usage)
+
+    data = request()
+    result = LLMService(path, OversizedUsage()).generate(data)
+    assert result.status == "failed" and result.error == "invalid_response"
+    restarted = LLMService(path)
+    assert restarted.lookup(data.request_id) == (1, result)
+    assert restarted.generate(data) == result
+    assert restarted.retry(data.request_id, 1).status == "succeeded"
+
+
 def test_failed_commit_leaves_recoverable_request(path):
     with connect(path) as db:
         db.execute("""CREATE TRIGGER reject_result BEFORE UPDATE ON llm_requests

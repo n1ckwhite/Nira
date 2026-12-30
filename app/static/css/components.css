@@ -215,6 +215,7 @@ button:disabled { cursor: wait; opacity: .7; }
 }
 .calendar-editor h2:not(:first-child) { margin-top: var(--s4); }
 
+html:not(.js) .advance-day { display: none; }
 .advance-day { flex: none; padding: 0; border: 0; }
 @media (max-width: 480px) {
   header:has(.advance-day) { flex-wrap: wrap; padding-block: var(--s2); gap: var(--s2); }

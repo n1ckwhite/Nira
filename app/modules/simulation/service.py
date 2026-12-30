@@ -105,11 +105,12 @@ class SimulationService:
                 raise StaleVersion
 
             overrides = company.workdays(db, workspace_id, expected_day)
-            following = next_workday(command.expected_day, overrides)
+            overtime_day = company.next_overtime_day(db, workspace_id, expected_day)
+            following = next_workday(command.expected_day, overrides, overtime_day)
             minutes = overrides.get(expected_day, default_minutes(command.expected_day))
             available = daily_capacity(db, workspace_id, expected_day, minutes)
             snapshot = dict(day=expected_day, workday=minutes, capacity=available,
                             projects=repo.project_snapshot(db, workspace_id))
             repo.record_day(db, workspace_id, command_id, expected_day, following,
-                            state["state_version"] + 1, rules=1, snapshot=snapshot)
+                            state["state_version"] + 1, rules=2, snapshot=snapshot)
             return DayResult(**repo.previous_run(db, workspace_id, command_id))

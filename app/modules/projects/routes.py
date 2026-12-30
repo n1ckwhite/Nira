@@ -43,11 +43,11 @@ MESSAGES = {
 
 
 def render(request: Request, project_id: int | None = None, number: int | None = None,
-           data=None, errors=None, status=200):
+           data=None, errors=None, status=200, *, day_error=None, preserve_draft=False):
     service = ProjectService(request.app.state.settings.database_path)
     if project_id is None:
         context = service.overview()
-        context["advance_id"] = token_hex(16)
+        context.update(advance_id=token_hex(16), day_error=day_error, preserve_draft=preserve_draft)
         page = "projects"
     else:
         context = service.detail(project_id, number)
@@ -739,15 +739,26 @@ def start_saas(request: Request, data: FormData):
 
 @router.post("/simulation/advance")
 def advance_day(request: Request, data: FormData):
+    draft = {}
+    if data.keys() == {"advance", *ProjectCreate.model_fields}:
+        # Without JS the second submit button carries the day and key together.
+        day, _, key = data["advance"].partition(":")
+        draft = {field: data[field] for field in ProjectCreate.model_fields}
+        data = {"expected_day": day, "command_id": key}
+
+    def page(status, message=None):
+        return render(request, data=draft, status=status, day_error=message,
+                      preserve_draft=is_partial(request))
+
     if data.keys() != {"expected_day", "command_id"}:
-        return render(request, errors={"day": "Проверьте форму перехода."}, status=422)
+        return page(422, "Проверьте форму перехода.")
     try:
         SimulationService(request.app.state.settings.database_path).advance(
             WORKSPACE, data["expected_day"], data["command_id"])
     except StaleVersion:
-        return render(request, errors={"day": "День уже закрыт или команда устарела. Проверьте дату."}, status=409)
+        return page(409, "День уже закрыт или команда устарела. Проверьте дату.")
     except ValueError:
-        return render(request, errors={"day": "Не удалось закрыть день. Проверьте дату и календарь."}, status=422)
-    if is_partial(request):
-        return render(request)
+        return page(422, "Не удалось закрыть день. Проверьте дату и календарь.")
+    if is_partial(request) or draft:
+        return page(200)
     return RedirectResponse("/projects", status_code=303)

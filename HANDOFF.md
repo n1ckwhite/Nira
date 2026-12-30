@@ -1,7 +1,7 @@
 # Latest checkpoint
 
-- 2026-12-30 · task/NIRA-027 from task/NIRA-026 (0c928fa), local only, no push.
-- NIRA-027 DONE. F4 in progress. Run make migrate before use (020_day_runs.sql). Projects → Следующий день closes one workspace day and snapshots projects, issues and shared capacity. No task progress yet.
-- See app/modules/simulation/{day,service,repository}.py, app/modules/company/service.py, app/modules/projects/routes.py, docs/adr/0008-day-result.md and tests/test_day_runner.py.
-- Targeted pytest -k test_day exit 0 (6). make check exit 0 (120 + repeated smoke). Temporary 019 upgrade/restore, concurrent commands, stale date, rollback, restart, calendar overrides, full/HTMX and Chrome light desktop/dark 390px checked. Astra and Python 3.10 unverified.
+- 2026-12-30 · task/NIRA-027, review fixes on 936031a, local only, no push.
+- NIRA-027 DONE. F4 in progress. Migration 020 required, no new migration for these fixes. Day rules v2 open nonworking dates with approved overtime. Only affected employees gain minutes. Prior results remain unchanged.
+- See app/modules/simulation/{day,service}.py, app/modules/company/repository.py and docs/SIMULATION.md. Projects → Следующий день retains drafts on success and conflict via HTMX or ordinary POST. See app/modules/projects/routes.py and app/templates/pages/projects.html.
+- Targeted pytest -k 'test_day or test_calendar' exit 0 (19). make check exit 0 (124 + repeated smoke). Chrome two tabs, success and conflict, both themes, project creation from retained draft checked. No-JS path checked via HTTP tests only. Astra and Python 3.10 unverified.
 - No local blocker. Next NIRA-028, task execution and quality stages.

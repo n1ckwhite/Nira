@@ -2043,3 +2043,42 @@ async def test_day_advance_http(web):
         retry = await restarted.post(url, data=form)
         assert retry.status_code == 303 and retry.headers["location"] == "/projects"
         assert 'datetime="2032-05-04"' in (await restarted.get("/projects")).text
+
+
+async def test_day_keeps_project_draft_on_success_and_conflict(web):
+    browser, token, settings = web
+    await browser.post("/scenarios/saas", data=token | await preview_saas(browser))
+    url = "/simulation/advance"
+    page = (await browser.get("/projects")).text
+    assert 'id="project-draft"' in page and "hx-preserve" not in page
+    day = dict(expected_day="2032-05-03", command_id="first")
+    for key, status in [("first", 200), ("second", 409)]:
+        result = await browser.post(url, data=token | day | dict(command_id=key), headers=HX)
+        assert result.status_code == status
+        assert 'id="project-draft" hx-preserve' in result.text
+        assert 'name="expected_day" value="2032-05-04"' in result.text
+    # Ordinary project validation must replace the draft with field errors.
+    invalid = await browser.post("/projects", data=token | PROJECT | dict(key="!"), headers=HX)
+    assert invalid.status_code == 422 and "hx-preserve" not in invalid.text
+    assert "Начните с латинской буквы" in invalid.text
+
+
+async def test_day_native_project_draft(web):
+    browser, token, settings = web
+    await browser.post("/scenarios/saas", data=token | await preview_saas(browser))
+    page = (await browser.get("/projects")).text
+    command = re.search('name="advance" value="([^"]+)"', page)[1]
+    draft = dict(name='Тест "А"', key="?", methodology="Hybrid", goal="<текст>")
+    form = token | draft | dict(advance=command)
+    url = "/simulation/advance"
+    assert (await browser.post(url, data=form | dict(workspace_id=1))).status_code == 422
+    for value, status in [(command, 200), ("2032-05-03:other", 409)]:
+        response = await browser.post(url, data=form | dict(advance=value))
+        assert response.status_code == status
+        assert 'name="expected_day" value="2032-05-04"' in response.text
+        assert 'value="Тест &#34;А&#34;"' in response.text and 'value="?"' in response.text
+        assert '<option selected>Hybrid</option>' in response.text and '&lt;текст&gt;' in response.text
+        assert "Проверьте поля формы" not in response.text
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT COUNT(*) FROM projects").fetchone() == (1,)
+        assert db.execute("SELECT COUNT(*) FROM simulation_day_runs").fetchone() == (1,)

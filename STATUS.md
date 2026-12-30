@@ -3,7 +3,7 @@
 ## F4 in progress (2026-12-30, NIRA-027)
 
 - Migration 020 adds workspace day runs and daily snapshots. Projects → Следующий день closes the shared date and advances to the next company workday. Task execution, events and notifications remain pending.
-- Targeted pytest exit 0 (6). make check exit 0 (120 tests + repeated smoke). Temporary upgrade from 019, restore, rollback, concurrent retries and competing commands, restart and shared capacity passed. Chrome checked at 1502px light and 390px dark. Astra and Python 3.10 unverified.
+- Day rules v2 include approved overtime on nonworking dates. Project drafts survive day changes and conflicts. Targeted pytest exit 0 (19). make check exit 0 (124 tests + repeated smoke). Temporary upgrade from 019, restore, rollback, concurrent retries and competing commands, restart and shared capacity passed. Chrome checked at 1502px light and 390px dark. Astra and Python 3.10 unverified.
 
 ### NIRA-026
 

@@ -111,3 +111,9 @@ def bump_version(db, workspace):
 def active_employees(db, workspace):
     return [row[0] for row in db.execute("""SELECT id FROM employees
                                            WHERE workspace_id=? AND active=1 ORDER BY id""", (workspace,))]
+
+
+def next_overtime_day(db, workspace, after):
+    return db.execute("""SELECT MIN(day) FROM capacity_entries
+                         WHERE workspace_id=? AND day>? AND kind='overtime' AND minutes>0""",
+                      (workspace, after)).fetchone()[0]

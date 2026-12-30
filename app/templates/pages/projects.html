@@ -12,7 +12,7 @@
 {% endif %}
 {% endblock %}
 {% block content %}
-{% if errors.day %}<p role="alert">{{ errors.day }}</p>{% endif %}
+{% if day_error %}<p role="alert">{{ day_error }}</p>{% endif %}
 <div class="backlog-heading"><h1>Проекты</h1><a href="/scenarios/saas">Сценарий SaaS</a></div>
 <div class="columns">
   <section>
@@ -26,11 +26,17 @@
     </table>
     {% else %}Проектов пока нет. Создайте первый проект.{% endif %}
   </section>
-  {% call form('/projects', 'Создать проект') %}
+  {% call form('/projects', 'Создать проект', 'project-draft', preserve_draft) %}
     {{ field('name', 'Название проекта', 120) }}
     {{ field('key', 'Ключ (например, PM)', 16) }}
     {{ field('methodology', 'Методология', options=methodologies) }}
     {{ field('goal', 'Цель (необязательно)', 2000, multiline=true) }}
   {% endcall %}
+  {% if virtual_date and projects %}
+  <noscript>
+    <button form="project-draft" formaction="/simulation/advance" formnovalidate
+            name="advance" value="{{ virtual_date }}:{{ advance_id }}">Следующий день</button>
+  </noscript>
+  {% endif %}
 </div>
 {% endblock %}

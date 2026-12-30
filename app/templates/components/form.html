@@ -15,8 +15,8 @@
 </label>
 {% endmacro %}
 
-{% macro form(action, button) %}
-<form method="post" action="{{ action }}" hx-post="{{ action }}" hx-disabled-elt="find button">
+{% macro form(action, button, form_id=none, preserve=false) %}
+<form{% if form_id %} id="{{ form_id }}"{% if preserve %} hx-preserve{% endif %}{% endif %} method="post" action="{{ action }}" hx-post="{{ action }}" hx-disabled-elt="find button">
   <h2>{{ button }}</h2>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   {% if errors %}<span role="alert">Проверьте поля формы.</span>{% endif %}

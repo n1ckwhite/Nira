@@ -25,9 +25,10 @@ class DayResult:
     event_id: int
 
 
-def next_workday(day, overrides):
+def next_workday(day, overrides, overtime_day):
     for ordinal in range(day.toordinal() + 1, date.max.toordinal() + 1):
         candidate = date.fromordinal(ordinal)
-        if overrides.get(candidate.isoformat(), default_minutes(candidate)):
-            return candidate.isoformat()
+        key = candidate.isoformat()
+        if key == overtime_day or overrides.get(key, default_minutes(candidate)):
+            return key
     raise ValueError("Нет следующей рабочей даты.")

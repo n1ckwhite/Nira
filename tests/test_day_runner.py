@@ -146,3 +146,34 @@ def test_day_competing_commands_without_company(tmp_path):
         assert db.execute("SELECT COUNT(*) FROM domain_events WHERE event_type='simulation.day_closed'").fetchone() == (1,)
         snapshot = json.loads(db.execute("SELECT payload FROM simulation_daily_snapshots").fetchone()[0])
         assert snapshot["capacity"] == [] and snapshot["projects"][0]["issues"] == []
+
+
+def test_day_overtime_opens_nonworking_date_without_changing_regular_hours(path):
+    company = CompanyService(path)
+    with connect(path) as db:
+        db.execute("UPDATE workspaces SET virtual_date='2032-05-07'")
+    saturday = "2032-05-08"
+    company.schedule(1, saturday, 1, "overtime", dict(expected_version=5, minutes=120))
+    company.schedule(1, saturday, 1, "allocation", dict(expected_version=6, minutes=90))
+    company.schedule(1, "2032-05-09", 2, "overtime", dict(expected_version=7, minutes=30))
+    company.schedule(1, "2032-05-09", 2, "overtime", dict(expected_version=8, minutes=0))
+    advance = SimulationService(path).advance
+    friday = advance(1, "2032-05-07", "fri")
+    assert friday.to_day == saturday and friday.rules_version == 2
+    result = advance(1, saturday, "sat")
+    assert result.to_day == "2032-05-10"
+    with connect(path) as db:
+        snapshot = json.loads(db.execute("SELECT payload FROM simulation_daily_snapshots WHERE run_id=?",
+                                         (result.run_id,)).fetchone()[0])
+    assert snapshot["workday"] == 0
+    first, second, _ = snapshot["capacity"]
+    assert (first["overtime"], first["available"], first["free"]) == (120, 120, 30)
+    assert second["available"] == 0
+
+
+def test_day_overtime_on_company_holiday(path):
+    company = CompanyService(path)
+    holiday = "2032-05-04"
+    company.schedule(1, holiday, None, "workday", dict(expected_version=5, minutes=0))
+    company.schedule(1, holiday, 2, "overtime", dict(expected_version=6, minutes=60))
+    assert SimulationService(path).advance(1, DAY, "mon").to_day == holiday

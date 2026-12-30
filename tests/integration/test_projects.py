@@ -1485,3 +1485,61 @@ async def test_gantt_upgrade_and_restore(tmp_path):
             assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
             assert not restored.execute("PRAGMA foreign_key_check").fetchall()
         assert "Критический путь · PM-1" in (await browser.get("/projects/1/gantt")).text
+
+
+async def test_gantt_linked_actuals_without_durations_or_baseline(web):
+    browser, token, settings = web
+    await browser.post("/projects", data=token | PROJECT)
+    for title in ("A", "B", "C"):
+        await browser.post("/projects/1/issues", data=token | ISSUE | {"title": title})
+    details = dict(expected_version=1, title="B", description="", priority="Low", acceptance_criteria="",
+                   labels="", parent_id="", predecessors="1", start_date="", due_date="")
+    assert (await browser.post("/projects/1/issues/2/details", data=token | details)).status_code == 303
+    with connect(settings.database_path) as db:
+        db.execute("UPDATE workspaces SET virtual_date='2099-01-05'")
+    for number, version in ((1, 1), (2, 2), (3, 1)):
+        moves = ["todo", "in_progress"]
+        if number == 1:
+            moves.extend(["code_review", "qa", "done"])
+        for v, target in enumerate(moves, version):
+            if target == "done":
+                with connect(settings.database_path) as db:
+                    db.execute("UPDATE workspaces SET virtual_date='2099-01-06'")
+            response = await browser.post(f"/projects/1/issues/{number}/move", data={
+                **token, "expected_version": v, "target": target})
+            assert response.status_code == 303
+    page = await browser.get("/projects/1/gantt")
+    assert "Проверьте длительности" in page.text and "Критический путь" not in page.text
+    assert "PM-1" in page.text and "2099-01-05 — 2099-01-06" in page.text
+    assert "PM-2" in page.text and "2099-01-06 · без окончания" in page.text
+    assert "PM-3" not in page.text
+
+
+@pytest.mark.parametrize("headers", [{}, HX])
+async def test_gantt_preserves_selected_revision_on_errors(web, headers):
+    browser, token, _ = web
+    url = "/projects/1/gantt"
+    await browser.post("/projects", data=token | PROJECT)
+    await browser.post("/projects/1/issues", data=token | ISSUE)
+    for v, days in ((1, 0), (3, 4)):
+        assert (await browser.post("/projects/1/cpm/duration", data={
+            **token, "expected_version": v, "issue_id": 1, "days": days})).status_code == 303
+        assert (await browser.post(url + "/baseline", data=token | {"expected_version": v + 1})).status_code == 303
+    selected = url + "?revision=1"
+    form = url + "/baseline?revision=1"
+    page = await browser.get(selected)
+    assert f'action="{form}" hx-post="{form}"' in page.text
+    for version, status in ((4, 409), ("bad", 422)):
+        result = await browser.post(form, headers=headers, data=token | {"expected_version": version})
+        assert result.status_code == status
+        assert f'href="{selected}" aria-current="page"' in result.text
+        assert re.search(r"База ·\s+◆", result.text) and "Версия 3" not in result.text
+        assert f'action="{form}" hx-post="{form}"' in result.text
+        if headers:
+            assert result.headers["HX-Replace-Url"] == selected
+    assert (await browser.post(url + "/baseline?revision=99", data=token | {"expected_version": 5})).status_code == 404
+    assert "Версия 3" not in (await browser.get(url)).text
+    await browser.post("/projects/1/cpm/remove", data={**token, "expected_version": 5, "issue_id": 1})
+    empty = await browser.post(form, headers=headers, data=token | {"expected_version": 6})
+    assert empty.status_code == 422 and f'href="{selected}" aria-current="page"' in empty.text
+    assert "Добавьте задачи в план CPM" in empty.text

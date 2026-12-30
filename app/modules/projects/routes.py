@@ -558,7 +558,8 @@ def gantt_page(request, pid, revision=None, status=200, error=None):
                    error=error, errors={})
     headers = {"Cache-Control": "no-store", "Vary": "HX-Request"}
     if error and context["partial"]:
-        headers["HX-Replace-Url"] = f"/projects/{pid}/gantt"
+        query = f"?revision={revision}" if revision is not None else ""
+        headers["HX-Replace-Url"] = f"/projects/{pid}/gantt{query}"
     return templates.TemplateResponse(request=request, name="pages/gantt.html", context=context,
                                       status_code=status, headers=headers)
 
@@ -569,15 +570,16 @@ def gantt(request: Request, project_id: str, revision: str | None = None):
 
 
 @router.post("/projects/{project_id}/gantt/baseline")
-def gantt_baseline(request: Request, project_id: str, data: FormData):
+def gantt_baseline(request: Request, project_id: str, data: FormData, revision: str | None = None):
     pid = identifier(project_id)
+    selected = identifier(revision) if revision is not None else None
     try:
-        revision = PlanningService(request.app.state.settings.database_path).capture_baseline(pid, data)
+        revision = PlanningService(request.app.state.settings.database_path).capture_baseline(pid, data, selected)
     except StaleVersion:
-        return gantt_page(request, pid, status=409, error="План изменился. Проверьте текущую версию.")
+        return gantt_page(request, pid, selected, status=409, error="План изменился. Проверьте текущую версию.")
     except (ValidationError, InvalidDependency) as exc:
         error = str(exc) if isinstance(exc, InvalidDependency) else "Проверьте версию плана."
-        return gantt_page(request, pid, status=422, error=error)
+        return gantt_page(request, pid, selected, status=422, error=error)
     url = f"/projects/{pid}/gantt?revision={revision}"
     if is_partial(request):
         response = gantt_page(request, pid, revision)

@@ -157,18 +157,15 @@ class PlanningService:
             projects.audit(db, pid, "cpm." + action, values)
 
     @staticmethod
-    def _calendar(db, pid):
-        issues, edges = repo.network(db, pid)
+    def _calendar(origin, issues, edges):
         durations = {i: row["days"] for i, row in issues.items() if row["days"] is not None}
-        origin = repo.project_start(db, pid)
+        if any(i not in durations for pair in edges for i in pair):
+            return {}, [], "Проверьте длительности связанных задач в CPM."
         try:
             plan, paths = calendar_plan(origin, durations, edges)
         except InvalidDependency as exc:
-            warning = str(exc)
-            if any(i not in durations for pair in edges for i in pair):
-                warning = "Проверьте длительности связанных задач в CPM."
-            return issues, origin, {}, [], warning
-        return issues, origin, plan, paths, None
+            return {}, [], str(exc)
+        return plan, paths, None
 
     def gantt(self, pid, revision=None):
         if not self.path.is_file():
@@ -182,10 +179,13 @@ class PlanningService:
                 raise NotFound
             selected = revision or next(iter(versions), None)
             baseline = repo.baseline(db, pid, selected) if selected else {}
-            issues, origin, plan, paths, warning = self._calendar(db, pid)
+            issues, edges = repo.network(db, pid)
+            origin = repo.project_start(db, pid)
             actual = repo.actual_dates(db, pid, day)
             phases = projects.phase_plan(db, pid)
-        started = [i for i in actual if issues[i]["days"] is not None]
+        plan, paths, warning = self._calendar(origin, issues, edges)
+        linked = {i for pair in edges for i in pair}
+        started = [i for i in actual if i in linked or issues[i]["days"] is not None]
         rows = [dict(issue=issues[i], plan=plan.get(i), baseline=baseline.get(i), actual=actual.get(i))
                 for i in dict.fromkeys([*plan, *baseline, *started])]
 
@@ -200,7 +200,7 @@ class PlanningService:
                     paths=paths[:20], more_paths=len(paths) > 20,
                     versions=versions, selected=selected, warning=warning, issues=issues, plan=plan)
 
-    def capture_baseline(self, pid, data):
+    def capture_baseline(self, pid, data, selected=None):
         if not self.path.is_file():
             raise NotFound
         command = Versioned.model_validate(data)
@@ -208,7 +208,10 @@ class PlanningService:
             project = self._project(db, pid)
             if project["version"] != command.expected_version:
                 raise StaleVersion
-            _, origin, items, _, warning = self._calendar(db, pid)
+            if selected is not None and selected not in repo.revisions(db, pid, projects.virtual_date(db)):
+                raise NotFound
+            origin = repo.project_start(db, pid)
+            items, _, warning = self._calendar(origin, *repo.network(db, pid))
             if not items:
                 raise InvalidDependency(warning or "Добавьте задачи в план CPM.")
             revision = repo.next_revision(db, pid)

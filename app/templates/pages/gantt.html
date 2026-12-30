@@ -20,7 +20,8 @@
     <a href="{{ base }}/cpm">Зависимости и CPM</a>
     {% if project.methodology in ('Waterfall', 'Hybrid') %}<a href="{{ base }}/phases">Фазы и вехи</a>{% endif %}
     {% if plan %}
-    <form class="sprint-action" method="post" action="{{ base }}/gantt/baseline" hx-post="{{ base }}/gantt/baseline" hx-disabled-elt="find button">
+    {% set save_url = base ~ '/gantt/baseline' ~ ('?revision=' ~ selected if selected else '') %}
+    <form class="sprint-action" method="post" action="{{ save_url }}" hx-post="{{ save_url }}" hx-disabled-elt="find button">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="expected_version" value="{{ project.version }}">
       <button>Сохранить текущий CPM как новую версию</button>

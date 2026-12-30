@@ -49,3 +49,16 @@ def record_day(db, workspace, key, day, following, version, rules, snapshot):
                   VALUES (?,2,?)""", (run, json.dumps(snapshot, separators=(",", ":"))))
     db.execute("""UPDATE workspaces SET virtual_date=?,state_version=?,day_index=day_index+1
                   WHERE id=?""", (following, version, workspace))
+
+
+def visible_events(db, workspace):
+    # The projects overview remains readable during upgrades from earlier schemas.
+    if not db.execute("SELECT 1 FROM schema_migrations WHERE version=22").fetchone():
+        return []
+    return [dict(row) for row in db.execute("""
+        SELECT s.event_id,s.day,s.message,s.project_id,p.key,s.resolution,s.outcome,i.number
+        FROM simulation_events s JOIN projects p ON p.id=s.project_id
+        LEFT JOIN issues i ON i.id=s.issue_id
+        WHERE p.workspace_id=? AND s.visibility='visible'
+        ORDER BY s.resolved_event IS NOT NULL,s.event_id DESC
+    """, (workspace,))]

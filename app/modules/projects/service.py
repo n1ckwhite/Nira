@@ -5,6 +5,7 @@ from sqlite3 import Row
 
 from app.db.connection import connect
 from app.db.uow import unit_of_work
+from app.modules.simulation.repository import visible_events
 
 from . import repository as repo, work
 from .schemas import (
@@ -120,7 +121,8 @@ class ProjectService:
         with connect(self.path) as db:
             db.row_factory = Row
             db.execute("BEGIN")
-            return {"projects": repo.projects(db), "virtual_date": repo.virtual_date(db)}
+            return {"projects": repo.projects(db), "virtual_date": repo.virtual_date(db),
+                    "events": visible_events(db, repo.WORKSPACE)}
 
     def detail(self, project_id: int, number: int | None = None, *, board: bool = False, listing: bool = False) -> dict:
         if not self.path.is_file():

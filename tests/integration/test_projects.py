@@ -2147,3 +2147,48 @@ async def test_simulation_decision_http(web, answer):
                              WHERE event_type='simulation.event' AND json_extract(payload,'$.type')='decision'
                           """).fetchall() == [decision]
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+
+async def test_event_native_project_draft(web):
+    from app.modules.simulation.service import SimulationService
+
+    browser, token, settings = web
+    await browser.post("/scenarios/saas", data=token | await preview_saas(browser))
+    sim = SimulationService(settings.database_path)
+    day = sim.advance(1, "2032-05-03", "start").to_day
+    page = (await browser.get("/projects")).text
+    url = re.search('action="(/simulation/events/[0-9]+/resolve)"', page)[1]
+    draft = token | dict(name='Тест "А"', key="?", methodology="Hybrid", goal="<текст>")
+    for answer, date, status in [("decline", "2032-05-03", 409), ("ack", day, 422), ("accept", day, 200)]:
+        response = await browser.post(url, data=draft | dict(decision=f"{date}:{answer}"))
+        assert response.status_code == status
+        assert 'value="Тест &#34;А&#34;"' in response.text and 'value="?"' in response.text
+        assert '<option selected>Hybrid</option>' in response.text and '&lt;текст&gt;' in response.text
+    assert page.index('hidden form="project-draft" type="submit"') < page.index('name="decision"')
+    for answer in ("accept", "decline"):
+        assert f'form="project-draft" formaction="{url}" formnovalidate name="decision" value="{day}:{answer}"' in page
+    assert sim.events()[0]["outcome"] == "accept"
+
+
+async def test_project_events_and_date_share_snapshot(web, monkeypatch):
+    from app.modules.projects import repository
+    from app.modules.simulation.service import SimulationService
+
+    browser, token, settings = web
+    await browser.post("/scenarios/saas", data=token | await preview_saas(browser))
+    with connect(settings.database_path) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+    read_day = repository.virtual_date
+
+    def advance_after_read(db):
+        day = read_day(db)
+        monkeypatch.setattr(repository, "virtual_date", read_day)
+        SimulationService(settings.database_path).advance(1, day, "concurrent")
+        return day
+
+    monkeypatch.setattr(repository, "virtual_date", advance_after_read)
+    page = (await browser.get("/projects")).text
+    assert 'name="expected_day" value="2032-05-03"' in page
+    assert "Добавить запрос" not in page
+    refreshed = (await browser.get("/projects")).text
+    assert 'name="expected_day" value="2032-05-04"' in refreshed and "Добавить запрос" in refreshed

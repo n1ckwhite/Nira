@@ -17,17 +17,22 @@
           <a href="/projects/{{ event.project_id }}/issues/{{ event.number }}">Открыть задачу для снятия блокировки</a>
         {% else %}
           {% set url = '/simulation/events/' ~ event.event_id ~ '/resolve' %}
-          <form method="post" action="{{ url }}" hx-post="{{ url }}" hx-disabled-elt="find button"
+          {% set answers = [('accept', 'Принять'), ('decline', 'Отклонить')]
+                           if event.resolution == 'choice' else [('ack', 'Ознакомился')] %}
+          <form class="event-action" method="post" action="{{ url }}" hx-post="{{ url }}" hx-disabled-elt="find button"
                 aria-labelledby="event-{{ event.event_id }}">
             <input type="hidden" name="csrf" value="{{ csrf }}">
             <input type="hidden" name="expected_day" value="{{ virtual_date }}">
-            {% if event.resolution == 'choice' %}
-              <button name="answer" value="accept">Принять</button>
-              <button class="secondary" name="answer" value="decline">Отклонить</button>
-            {% else %}
-              <button name="answer" value="ack">Ознакомился</button>
-            {% endif %}
+            {% for answer, label in answers %}
+              <button{% if not loop.first %} class="secondary"{% endif %} name="answer" value="{{ answer }}">{{ label }}</button>
+            {% endfor %}
           </form>
+          <noscript>
+            {% for answer, label in answers %}
+              <button{% if not loop.first %} class="secondary"{% endif %} aria-describedby="event-{{ event.event_id }}"
+                      form="project-draft" formaction="{{ url }}" formnovalidate name="decision" value="{{ virtual_date }}:{{ answer }}">{{ label }}</button>
+            {% endfor %}
+          </noscript>
         {% endif %}
       {% endif %}
     </article>

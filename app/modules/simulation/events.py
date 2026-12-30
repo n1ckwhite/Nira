@@ -113,19 +113,6 @@ def skipped_days(db, plans, day, following):
         day += timedelta(days=1)
 
 
-def visible(db, workspace):
-    # The projects overview remains readable during upgrades from earlier schemas.
-    if not db.execute("SELECT 1 FROM schema_migrations WHERE version=22").fetchone():
-        return []
-    return [dict(row) for row in db.execute("""
-        SELECT s.event_id,s.day,s.message,s.project_id,p.key,s.resolution,s.outcome,i.number
-        FROM simulation_events s JOIN projects p ON p.id=s.project_id
-        LEFT JOIN issues i ON i.id=s.issue_id
-        WHERE p.workspace_id=? AND s.visibility='visible'
-        ORDER BY s.resolved_event IS NOT NULL,s.event_id DESC
-    """, (workspace,))]
-
-
 def resolve(db, workspace, event_id, answer, expected_day):
     row = db.execute("""SELECT s.*,w.virtual_date FROM simulation_events s JOIN projects p ON p.id=s.project_id
                         JOIN workspaces w ON w.id=p.workspace_id

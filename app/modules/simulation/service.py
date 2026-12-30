@@ -90,7 +90,7 @@ class SimulationService:
     def events(self):
         with connect(self.path) as db:
             db.row_factory = Row
-            return event_rules.visible(db, projects.WORKSPACE)
+            return repo.visible_events(db, projects.WORKSPACE)
 
     def resolve(self, event_id, answer, expected_day):
         with unit_of_work(self.path) as db:

@@ -61,7 +61,7 @@ def visible_events(db, workspace, *, recent=None):
         LEFT JOIN issues i ON i.id=s.issue_id
         JOIN workspaces w ON w.id=p.workspace_id
         WHERE p.workspace_id=? AND s.visibility='visible' AND s.day<=w.virtual_date
-        ORDER BY s.resolved_event IS NOT NULL,s.event_id DESC
+        ORDER BY s.resolved_event IS NOT NULL, s.resolved_event DESC, s.event_id DESC
     """, (workspace,))
     events = []
     for row in rows:

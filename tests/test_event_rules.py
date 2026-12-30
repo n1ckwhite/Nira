@@ -122,5 +122,27 @@ def test_home_keeps_pending_and_only_recent_visible_notifications(tmp_path, monk
     assert len(page["decisions"]) == 1 and page["decisions"][0]["resolution"] == "choice"
     assert len(page["events"]) == 5 and page["events"] == sim.events()[1:6]
     assert len(sim.events()) == 8
-    sim.resolve(page["decisions"][0]["event_id"], "decline", day)
-    assert not sim.home()["decisions"]
+    decision_id = page["decisions"][0]["event_id"]
+    sim.resolve(decision_id, "decline", day)
+    updated = sim.home()
+    assert not updated["decisions"]
+    assert updated["events"][0]["event_id"] == decision_id
+    assert updated["events"][0]["outcome"] == "decline"
+    assert updated["events"][1:] == page["events"][:4]
+
+
+def test_resolution_order_survives_restart_and_duplicate_answer(tmp_path, monkeypatch):
+    rules = [NOTICE | dict(id=name, message=name, resolution="ack")
+             for name in ("first", "second", "third", "fourth")]
+    path = instance(tmp_path, monkeypatch, rules)
+    sim = service.SimulationService(path)
+    day = sim.advance(1, DAY, "open").to_day
+    ids = {e["message"]: e["event_id"] for e in sim.home()["decisions"]}
+    sim.resolve(ids["second"], "ack", day)
+    sim.resolve(ids["first"], "ack", day)
+    sim.resolve(ids["second"], "ack", day)
+
+    page = service.SimulationService(path).home()
+    assert [e["message"] for e in page["decisions"]] == ["fourth", "third"]
+    assert [e["message"] for e in page["events"]] == ["first", "second"]
+    assert ProjectService(path).overview()["events"] == page["decisions"] + page["events"]

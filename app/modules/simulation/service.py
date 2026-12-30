@@ -12,7 +12,7 @@ from app.modules.company.service import calendar_date, daily_capacity, record_co
 from app.modules.projects import repository as projects
 from app.modules.projects.service import NotFound, StaleVersion, create_issue, create_project
 
-from . import repository as repo
+from . import events as event_rules, repository as repo
 from .day import Advance, DayResult, next_workday
 from .execution import execute
 from .scenarios import parse_scenario
@@ -87,6 +87,16 @@ class ScenarioService:
 class SimulationService:
     path: Path
 
+    def events(self):
+        with connect(self.path) as db:
+            db.row_factory = Row
+            return event_rules.visible(db, projects.WORKSPACE)
+
+    def resolve(self, event_id, answer, expected_day):
+        with unit_of_work(self.path) as db:
+            db.row_factory = Row
+            return event_rules.resolve(db, projects.WORKSPACE, event_id, answer, expected_day)
+
     def advance(self, workspace_id: int, expected_day: str, command_id: str) -> DayResult:
         command = Advance(workspace_id=workspace_id, expected_day=calendar_date(expected_day),
                           command_id=command_id)
@@ -110,9 +120,13 @@ class SimulationService:
             following = next_workday(command.expected_day, overrides, overtime_day)
             minutes = overrides.get(expected_day, default_minutes(command.expected_day))
             available = daily_capacity(db, workspace_id, expected_day, minutes)
+            plans = event_rules.instances(db, workspace_id)
+            fired = event_rules.run_phase(db, plans, command.expected_day, "before_work")
             execute(db, workspace_id, expected_day, available)
-            snapshot = dict(day=expected_day, workday=minutes, capacity=available,
+            fired.extend(event_rules.run_phase(db, plans, command.expected_day, "after_work"))
+            snapshot = dict(day=expected_day, events=fired, workday=minutes, capacity=available,
                             projects=repo.project_snapshot(db, workspace_id))
+            event_rules.skipped_days(db, plans, command.expected_day, following)
             repo.record_day(db, workspace_id, command_id, expected_day, following,
-                            state["state_version"] + 1, rules=4, snapshot=snapshot)
+                            state["state_version"] + 1, rules=5, snapshot=snapshot)
             return DayResult(**repo.previous_run(db, workspace_id, command_id))

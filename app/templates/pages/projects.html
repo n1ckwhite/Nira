@@ -24,6 +24,7 @@
           <td>{{ p.methodology }}</td><td><span class="badge">{{ p.state }}</span></td></tr>
       {% endfor %}</tbody>
     </table>
+    {% include "components/simulation_events.html" %}
     {% else %}Проектов пока нет. Создайте первый проект.{% endif %}
   </section>
   {% call form('/projects', 'Создать проект', 'project-draft', preserve_draft) %}

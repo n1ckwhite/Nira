@@ -1,0 +1,36 @@
+{% if events %}
+<section>
+  <h2>События проектов</h2>
+  {% set outcomes = {'accept': 'Принято', 'decline': 'Отклонено', 'ack': 'Отмечено',
+                     'unblocked': 'Блокировка снята', 'cancelled': 'Задача отменена'} %}
+  {% for event in events %}
+    <article>
+      <p><time datetime="{{ event.day }}">{{ event.day }}</time> ·
+        {% if event.number %}
+          <a href="/projects/{{ event.project_id }}/issues/{{ event.number }}">{{ event.key }}-{{ event.number }}</a>
+        {% else %}{{ event.key }}{% endif %}
+        {% if event.outcome in outcomes %}<span class="badge">{{ outcomes[event.outcome] }}</span>{% endif %}
+      </p>
+      <p id="event-{{ event.event_id }}">{{ event.message }}</p>
+      {% if not event.outcome %}
+        {% if event.resolution == 'unblock' %}
+          <a href="/projects/{{ event.project_id }}/issues/{{ event.number }}">Открыть задачу для снятия блокировки</a>
+        {% else %}
+          {% set url = '/simulation/events/' ~ event.event_id ~ '/resolve' %}
+          <form method="post" action="{{ url }}" hx-post="{{ url }}" hx-disabled-elt="find button"
+                aria-labelledby="event-{{ event.event_id }}">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="expected_day" value="{{ virtual_date }}">
+            {% if event.resolution == 'choice' %}
+              <button name="answer" value="accept">Принять</button>
+              <button class="secondary" name="answer" value="decline">Отклонить</button>
+            {% else %}
+              <button name="answer" value="ack">Ознакомился</button>
+            {% endif %}
+          </form>
+        {% endif %}
+      {% endif %}
+    </article>
+  {% endfor %}
+</section>
+{% endif %}

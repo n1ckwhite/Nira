@@ -14,6 +14,16 @@
     {"name":"Мир","role":"FE","seniority":"Middle","skills":"Формы, доступность","rate":"1600","productivity":95,"morale":90,"fatigue":100},
     {"name":"Рута","role":"QA","seniority":"Senior","skills":"Регрессия, API","rate":"1900","productivity":110,"morale":85,"fatigue":95}
   ],
+  "rules": [
+    {"id":"digest", "type":"scenario", "phase":"after_work", "offset":0, "resolution":"choice",
+     "message":"Владелец продукта предлагает добавить еженедельную сводку. Добавить запрос в бэклог при закрытии дня?"},
+    {"id":"digest-story", "type":"decision", "phase":"after_work", "source":"digest", "answer":"accept",
+     "effect":"demand", "message":"Подготовить еженедельную сводку продлений"},
+    {"id":"digest-later", "type":"decision", "phase":"after_work", "source":"digest", "answer":"decline",
+     "message":"Сводку отложили. Объём бэклога не изменился."},
+    {"id":"mail-delay", "type":"random", "phase":"before_work", "offset":1, "probability":25, "cooldown":6,
+     "resolution":"ack", "message":"Почтовый сервис сообщил о задержке доставки. Проверьте сроки отправки уведомлений."}
+  ],
   "backlog": [
     {"type":"Story","priority":"High","title":"Выбрать получателя уведомлений","description":"Администратор выбирает участника своей команды. После обновления страницы выбор сохраняется."},
     {"type":"Task","priority":"High","title":"Отправить напоминание за семь дней","description":"Одно письмо на цикл продления. Исключить отменённые подписки и повторную отправку при перезапуске."},

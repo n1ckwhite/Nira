@@ -1,7 +1,7 @@
 # Latest checkpoint
 
-- 2026-12-30 · task/NIRA-028, pushed NIRA-018–028 through 8ea8344 to origin/main. NIRA-028 DONE, F4 in progress.
-- FIX P1/P2 · Day rules v4 check actual development logs per cycle on save and execution. Replace conflicting reviewers in existing plans. Deferred transitions retry at day close without charging time. Migration 021 unchanged.
-- See app/modules/projects/work.py, app/modules/simulation/execution.py, tests/test_day_runner.py and docs/SIMULATION.md.
-- Three regressions failed before fix (exit 1), passed after (exit 0). Targeted pytest exit 0 (8). make check exit 0 (132 + repeated smoke). Astra and Python 3.10 unverified.
-- No local blocker. Next NIRA-029, event rules and consequences.
+- 2026-12-30 · task/NIRA-029, local only, no push. NIRA-029 DONE, F4 in progress.
+- Run make migrate for 022. New SaaS project → Проекты → Следующий день → Принять → Следующий день creates one linked Story. Existing templates remain unchanged.
+- See app/modules/simulation/{rules,events,service}.py, migrations/022_simulation_events.sql, app/templates/components/simulation_events.html, docs/SIMULATION.md and ADR-0009.
+- Targeted pytest exit 0 (40), upgrade regression exit 0 (5), make check exit 0 (140 + repeated smoke). Chrome 1200px light and 390px dark, HTMX decision and consequence checked. Astra and Python 3.10 unverified.
+- No local blocker. Next NIRA-030, Home and notifications.

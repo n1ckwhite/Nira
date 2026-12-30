@@ -47,6 +47,7 @@ def render(request: Request, project_id: int | None = None, number: int | None =
     service = ProjectService(request.app.state.settings.database_path)
     if project_id is None:
         context = service.overview()
+        context["events"] = SimulationService(service.path).events()
         context.update(advance_id=token_hex(16), day_error=day_error, preserve_draft=preserve_draft)
         page = "projects"
     else:
@@ -777,4 +778,22 @@ def advance_day(request: Request, data: FormData):
         return page(422, "Не удалось закрыть день. Проверьте дату и календарь.")
     if is_partial(request) or draft:
         return page(200)
+    return RedirectResponse("/projects", status_code=303)
+
+
+@router.post("/simulation/events/{event_id}/resolve")
+def resolve_event(request: Request, event_id: str, data: FormData):
+    partial = is_partial(request)
+    try:
+        if data.keys() != {"answer", "expected_day"}:
+            raise ValueError
+        SimulationService(request.app.state.settings.database_path).resolve(
+            identifier(event_id), data["answer"], data["expected_day"])
+    except StaleVersion:
+        return render(request, status=409, day_error="День или решение изменились. Проверьте события.",
+                      preserve_draft=partial)
+    except ValueError:
+        return render(request, status=422, day_error="Проверьте выбранное действие.", preserve_draft=partial)
+    if partial:
+        return render(request, preserve_draft=True)
     return RedirectResponse("/projects", status_code=303)

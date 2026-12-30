@@ -1,6 +1,11 @@
 # Development status — architecture kit v1.4
 
-## F4 in progress (2026-12-30, NIRA-028)
+## F4 in progress (2026-12-30, NIRA-029)
+
+- Migration 022 and day rules v5 add deterministic scenario, random and decision events. New SaaS instances include a product decision. Existing templates stay unchanged. Home and notifications remain pending.
+- make check exit 0 (140 tests + repeated smoke). Chrome checked HTMX event decisions at 1200px light and 390px dark. Astra and Python 3.10 unverified.
+
+### NIRA-028
 
 - Migration 021 and day rules v3 add team plans, development, review, QA, capacity sharing, work logs and cost. Day rules v4 prevent self-review within a work cycle and retry deferred WIP transitions at day close. Events and notifications remain pending.
 - make check exit 0 (132 tests + repeated smoke). Chrome checked HTMX plan submission and team filters at 1200px light and 390px dark. Astra and Python 3.10 unverified.

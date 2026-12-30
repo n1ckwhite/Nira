@@ -46,6 +46,6 @@ def record_day(db, workspace, key, day, following, version, rules, snapshot):
                         (workspace_id,command_id,from_day,to_day,state_version,rules_version,event_id)
                         VALUES (?,?,?,?,?,?,?)""", (workspace, key, day, following, version, rules, event)).lastrowid
     db.execute("""INSERT INTO simulation_daily_snapshots(run_id,definition_version,payload)
-                  VALUES (?,1,?)""", (run, json.dumps(snapshot, separators=(",", ":"))))
+                  VALUES (?,2,?)""", (run, json.dumps(snapshot, separators=(",", ":"))))
     db.execute("""UPDATE workspaces SET virtual_date=?,state_version=?,day_index=day_index+1
                   WHERE id=?""", (following, version, workspace))

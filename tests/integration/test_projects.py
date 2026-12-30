@@ -2109,3 +2109,41 @@ async def test_work_plan_form_roles_conflicts_and_day(web):
     assert "Исполнитель · Мир" in board.text
     backlog = await browser.get("/projects/1/backlog?assignee=unassigned")
     assert "Выбрать получателя уведомлений" not in backlog.text
+
+
+@pytest.mark.parametrize("answer", ["accept", "decline"])
+async def test_simulation_decision_http(web, answer):
+    from app.modules.simulation.service import SimulationService
+
+    browser, token, settings = web
+    await browser.post("/scenarios/saas", data=token | await preview_saas(browser))
+    assert "еженедельную сводку" not in (await browser.get("/projects")).text
+    sim = SimulationService(settings.database_path)
+    day = sim.advance(1, "2032-05-03", "start").to_day
+    page = (await browser.get("/projects")).text
+    url = re.search('action="(/simulation/events/[0-9]+/resolve)"', page)[1]
+    assert "Добавить запрос" in page and "digest-story" not in page
+    assert "Подготовить еженедельную" not in page
+    data = dict(answer=answer, expected_day=day)
+    assert (await browser.post(url, data=data)).status_code == 403
+    data.update(token)
+    assert (await browser.post(url, data=data | dict(answer="ack"))).status_code == 422
+    assert (await browser.post(url, data=data | dict(expected_day="2032-05-03"))).status_code == 409
+    response = await browser.post(url, data=data, headers=HX)
+    assert response.status_code == 200 and "<html" not in response.text and url not in response.text
+    assert (await browser.post(url, data=data)).status_code == 303
+    other = "decline" if answer == "accept" else "accept"
+    assert (await browser.post(url, data=data | dict(answer=other))).status_code == 409
+    result = sim.advance(1, day, "effect")
+    assert sim.advance(1, day, "effect") == result
+    async with client(settings) as restarted:
+        page = (await restarted.get("/projects")).text
+        assert ("Подготовить еженедельную" in page) == (answer == "accept")
+        assert ("Сводку отложили" in page) == (answer == "decline")
+    with connect(settings.database_path) as db:
+        assert db.execute("SELECT COUNT(*) FROM issues").fetchone()[0] == 3 + (answer == "accept")
+        decision, = db.execute("SELECT id FROM domain_events WHERE event_type='simulation.resolved'").fetchall()
+        assert db.execute("""SELECT json_extract(payload,'$.source_event') FROM domain_events
+                             WHERE event_type='simulation.event' AND json_extract(payload,'$.type')='decision'
+                          """).fetchall() == [decision]
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()

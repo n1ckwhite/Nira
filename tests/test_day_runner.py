@@ -119,7 +119,7 @@ def test_day_upgrade_and_restore(tmp_path):
             assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
             assert not restored.execute("PRAGMA foreign_key_check").fetchall()
             assert restored.execute("SELECT seed FROM scenario_instances").fetchone() == (26001,)
-    assert sorted(versions) == [19, 20]
+    assert sorted(versions) == [19, 20, 21]
     assert SimulationService(path).advance(1, DAY, "upgrade").to_day == "2032-05-04"
 
 
@@ -161,7 +161,7 @@ def test_day_overtime_opens_nonworking_date_without_changing_regular_hours(path)
     company.schedule(1, "2032-05-09", 2, "overtime", dict(expected_version=8, minutes=0))
     advance = SimulationService(path).advance
     friday = advance(1, "2032-05-07", "fri")
-    assert friday.to_day == saturday and friday.rules_version == 4
+    assert friday.to_day == saturday and friday.rules_version == 5
     result = advance(1, saturday, "sat")
     assert result.to_day == "2032-05-10"
     with connect(path) as db:
